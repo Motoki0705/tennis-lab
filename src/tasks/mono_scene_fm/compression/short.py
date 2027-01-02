@@ -37,7 +37,7 @@ from copy import deepcopy
 from dataclasses import dataclass, replace
 from itertools import chain, islice
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import torch
 from safetensors.torch import save_file
@@ -75,7 +75,7 @@ from ..selfcorrect.schedule import Draw, draws, of_update
 from ..selfcorrect.scope import BUFFERS
 from ..selfcorrect.score import GEOMETRY_ONLY, REGISTERED, Sampler, generate_some
 from ..selfcorrect.supply import Film
-from ..selfcorrect.updater import Updater
+from ..selfcorrect.updater import BaseUpdater
 from ..training.data import Dataset, Example
 from ..training.disk import MB_PER_S, SharedDisk, Staging, digest, each
 from ..training.ending import guard
@@ -168,7 +168,7 @@ class Trainee(Learner):
             self.dropout = dropout_state(device)
 
     @contextmanager
-    def turn(self) -> Iterator[Updater]:
+    def turn(self) -> Iterator[BaseUpdater[Any]]:
         try:
             with super().turn() as updater:
                 yield updater

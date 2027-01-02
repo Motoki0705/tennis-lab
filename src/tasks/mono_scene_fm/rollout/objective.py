@@ -1,0 +1,342 @@
+"""What an update learns from: single steps, and two steps behind a prediction that has no
+loss, each of them on the estimate of the step before it.
+
+    quiet   predictions without a gradient, from the video alone: the estimates that some
+            single steps read, and the heads of the rollouts
+    main    for every draw one prediction with a loss
+    last    the second one of the rollouts
+
+Between two predictions nothing has a gradient, neither the state nor what is read of the
+estimate. What reads it does learn.
+
+The first step of a rollout begins at the noise of its draw, mixed with the end that the
+head has seen. The second one is the step of Euler that the sampler makes.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Callable, Mapping, Sequence
+from hashlib import sha256
+from typing import NamedTuple, Protocol, TypeVar
+
+import torch
+from torch import Tensor
+
+from ..models.feedback import LimbFK
+from ..models.state import Scene, Statistics
+from ..models.transformer import PlayerSlots
+from ..redraw.marks import Marks
+from ..selfcorrect.geometry import (
+    Camera,
+    PhysicalScene,
+    Points,
+    nowhere,
+    physical,
+    points,
+)
+from ..selfcorrect.network import Events, Kept
+from ..selfcorrect.objective import (
+    RECOMPUTE_FROM,
+    Clip,
+    along,
+    each,
+    estimate,
+    noise,
+    take,
+)
+from ..training.data import Example
+from .config import Config
+from .geometry import History, history
+from .network import Prediction, SceneNetwork
+from .schedule import Draw, flow_time, role, scored
+from .tables import Tables
+from .terms import Said, View
+from .uncertainty import bounded
+
+Group = TypeVar("Group", Scene, Points, Events)
+
+
+class Redraw(Protocol):
+    """As ``selfcorrect.objective.Redraw``, with the contacts."""
+
+    def __call__(
+        self,
+        scene: PhysicalScene,
+        camera: Camera,
+        frames: Tensor,
+        slots: PlayerSlots,
+        marks: Marks,
+    ) -> Tensor: ...
+
+
+def rows_of(group: Group, rows: Sequence[int]) -> Group:
+    return type(group)(*(x[list(rows)] for x in group))
+
+
+def row_of(group: Group, row: int) -> Group:
+    return type(group)(*(x[row] for x in group))
+
+
+class Ends(NamedTuple):
+    """The ends of N paths as a prediction sees them. Nothing here has a gradient."""
+
+    normal: Scene  # as the network has it, N,...
+    metres: Scene
+    points: Points
+    spread: Tensor  # N,F,J,2, within the limits
+    events: Events
+
+    def of(self, rows: Sequence[int]) -> Ends:
+        return Ends(
+            rows_of(self.normal, rows),
+            rows_of(self.metres, rows),
+            rows_of(self.points, rows),
+            self.spread[list(rows)],
+            rows_of(self.events, rows),
+        )
+
+    def drawn(
+        self, row: int, redraw: Redraw, clip: Clip, frames: Tensor | None
+    ) -> Tensor:
+        """The features of one of them, drawn into the video."""
+        if frames is None:
+            raise ValueError("A drawing needs the frames of the video")
+        scene = physical(row_of(self.metres, row))
+        marks = Marks.of(self.events.logits[row], self.events.hitter[row])
+        with torch.no_grad():
+            return redraw(scene, clip.camera, frames, clip.slots, marks)
+
+
+def mixed(eps: Scene, end: Scene, s: Tensor) -> Scene:
+    """The state at the time ``s`` of every straight path from its noise to its end."""
+    return each(lambda a, b: (1 - along(s, a)) * a + along(s, a) * b, eps, end)
+
+
+def correcting(state: Scene, end: Scene, s: Tensor) -> Scene:
+    """The velocity that leads from the ``state`` itself to the end, wherever it is."""
+    return each(lambda x, b: (b - x) / (1 - along(s, x)), state, end)
+
+
+def stepped(state: Scene, velocity: Scene, steps: int) -> Scene:
+    """One step of Euler, without a gradient."""
+    return each(lambda x, v: (x + v / steps).detach(), state, velocity)
+
+
+class Passes:
+    """The network on one clip, for an update or for the sampler. Its video is read once.
+
+    What runs without a gradient is as in the sampler, also within an update.
+    """
+
+    def __init__(
+        self,
+        network: SceneNetwork,
+        fk: LimbFK,
+        clip: Clip,
+        *,
+        recompute: bool = False,
+    ):
+        self.network, self.fk, self.clip = network, fk, clip
+        # States that were predicted and passes that these took, and how many of them a
+        # gradient goes back through.
+        self.calls: Counter[str] = Counter()
+        self.recompute = recompute
+        with self.autocast():
+            self.video = network.video(clip.features, recompute=recompute)
+
+    def autocast(self) -> torch.autocast:
+        device = self.clip.features.device.type
+        return torch.autocast(
+            device,
+            torch.bfloat16,
+            enabled=device == "cuda",
+            # Never cache no-grad BF16 weights for the differentiated pass.
+            cache_enabled=torch.is_grad_enabled(),
+        )
+
+    def times(self, steps: Sequence[int]) -> Tensor:
+        cfg, device = self.network.cfg, self.clip.features.device
+        return torch.tensor([flow_time(t, cfg) for t in steps], device=device)
+
+    def __call__(
+        self,
+        state: Scene,
+        steps: Sequence[int],
+        read: History | None,
+        pictures: Mapping[int, Tensor] | None = None,
+        kept: Sequence[Kept] | None = None,
+    ) -> tuple[Prediction, Scene]:
+        """And the ends of the paths, as the network has them. ``pictures`` are by scene,
+        what ``Ends.drawn`` has given."""
+        s, network = self.times(steps), self.network
+        with self.autocast():
+            found = network(
+                state,
+                s,
+                self.video,
+                self.clip.slots,
+                history=read,
+                redrawn={
+                    i: network.drawn(self.video, x) for i, x in (pictures or {}).items()
+                },
+                kept=kept,
+                recompute=self.recompute and torch.is_grad_enabled(),
+            )
+        for way in ("forward", "backward")[: 1 + torch.is_grad_enabled()]:
+            self.calls[f"{way}_states"] += len(steps)
+            self.calls[f"{way}_passes"] += 1
+        return found, estimate(state, found.velocity, s)
+
+    def ends(self, prediction: Prediction, clean: Scene) -> Ends:
+        """What the next step may read of it."""
+        normal = Scene(*(x.detach() for x in clean))
+        metres = self.clip.stats.decode(normal)
+        return Ends(
+            normal,
+            metres,
+            points(self.fk, self.clip.camera, metres),
+            bounded(prediction.spread.detach(), self.network.cfg.log_variance),
+            Events(*(x.detach() for x in prediction.events)),
+        )
+
+
+class Scored(NamedTuple):
+    """The loss of one prediction."""
+
+    draw: Draw
+    step: int
+    weight: float  # within its draw
+    terms: dict[str, Tensor]
+
+
+class Losses(NamedTuple):
+    total: Tensor
+    scored: list[Scored]
+    counts: dict[str, float]  # of the targets behind the losses of the contacts
+    calls: dict[str, int]  # see ``Passes``
+
+
+def seed_of(cfg: Config, key: str, part: str) -> int:
+    """Dropout has numbers of its own in every pass of every update. So the draws of an
+    update change neither those of another one nor those of its main pass."""
+    text = f"{cfg.draws_of}:{cfg.seed}:{key}:dropout:{part}"
+    return int.from_bytes(sha256(text.encode()).digest()[:7], "little")
+
+
+def losses(
+    network: SceneNetwork,
+    fk: LimbFK,
+    example: Example,
+    stats: Statistics,
+    draws: Sequence[Draw],
+    rng: torch.Generator,
+    redraw: Redraw,
+    frames: Tensor | None,
+    tables: Tables,
+    *,
+    key: str | None,
+    recompute_from: int = RECOMPUTE_FROM,
+    mark: Callable[[str], None] = lambda part: None,
+) -> Losses:
+    """``frames`` are needed if an estimate is drawn. With the ``key`` of an update,
+    dropout and stochastic depth are on, in all predictions that have a loss.
+
+    ``mark`` is told what has just ended. From ``recompute_from`` frames on, a backward
+    pass computes the blocks again: less memory, more time, the same values."""
+    cfg, device = network.cfg, rng.device
+    view = View.of(cfg, fk, tables, example, stats, device)
+    clip, taught = view.clip, view.teacher.normal
+    eps = noise(len(draws), example.frames, taught.players.shape[1], rng)
+    taught = each(lambda x: x.expand(len(draws), *x.shape), taught)
+    recompute = torch.is_grad_enabled() and example.frames >= recompute_from
+    passes = Passes(network, fk, clip, recompute=recompute)
+
+    def dropping(part: str, rows: Sequence[int], number: int) -> list[Kept] | None:
+        if key is None:
+            return None
+        torch.manual_seed(seed_of(cfg, key, part))
+        return [draws[i].kept[number] for i in rows]
+
+    # What comes before a state, from the video alone: the step before a single one, and
+    # the head of a rollout. ``row`` finds the estimate of a draw among them.
+    heads = [i for i, d in enumerate(draws) if d.kind == "rollout"]
+    begin = {
+        i: d.step - d.history
+        for i, d in enumerate(draws)
+        if d.history or d.kind == "rollout"
+    }
+    row = {i: number for number, i in enumerate(begin)}
+    quiet, read = None, None
+    if begin:
+        at = list(begin.values())
+        with torch.no_grad():
+            state = mixed(
+                take(eps, list(row)), take(taught, list(row)), passes.times(at)
+            )
+            quiet = passes.ends(*passes(state, at, None))
+    mark("quiet")
+    pictures = {
+        i: quiet.drawn(row[i], redraw, clip, frames)
+        for i, d in enumerate(draws)
+        if d.visual and quiet is not None
+    }
+    mark("redraw")
+
+    steps = [scored(d, cfg)[0] for d in draws]
+    end = Scene(*(x.clone() for x in taught))
+    if quiet is not None:
+        start = nowhere(quiet.points)
+        for i in heads:
+            for x, seen in zip(end, quiet.normal, strict=True):
+                x[i] = seen[row[i]]
+            # The displacements begin there, drawn or not.
+            for x, seen in zip(start, quiet.points, strict=True):
+                x[row[i]] = seen[row[i]]
+        read = history(list(row), quiet.points, start, quiet.spread)
+    state = mixed(eps, end, passes.times(steps))
+    kept = dropping("main", range(len(draws)), 0)
+    first, clean = passes(state, steps, read, pictures, kept)
+    mark("main")
+
+    def loss(
+        found: Prediction, clean: Scene, state: Scene, k: int, i: int, number: int
+    ) -> Scored:
+        """Of row ``k`` of a pass, which is the step ``number`` of the draw ``i``."""
+        every = scored(draws[i], cfg)
+        time = flow_time(every[number], cfg)
+        corrected = correcting(
+            take(state, [k]), take(taught, [i]), passes.times([every[number]])
+        )
+        velocity = row_of(found.velocity, k), row_of(corrected, 0)
+        said = Said(row_of(found.events, k), found.spread[k], found.feet[k])
+        terms = view.terms(velocity, row_of(clean, k), said, time)
+        return Scored(draws[i], every[number], 1 / len(every), terms)
+
+    found = [loss(first, clean, state, i, i, 0) for i in range(len(draws))]
+    later = [i for i in heads if len(scored(draws[i], cfg)) == 2]
+    if later and quiet is not None:
+        state = stepped(take(state, later), take(first.velocity, later), cfg.steps)
+        now = passes.ends(first, clean).of(later)
+        start = rows_of(quiet.points, [row[i] for i in later])
+        read = history(range(len(later)), now.points, start, now.spread)
+        steps = [scored(draws[i], cfg)[1] for i in later]
+        kept = dropping("last", later, 1)
+        second, clean = passes(state, steps, read, None, kept)
+        mark("last")
+        found += [loss(second, clean, state, k, i, 1) for k, i in enumerate(later)]
+    total = torch.stack([x.weight * x.terms["total"] for x in found]).sum() / len(draws)
+    mark("loss")
+    return Losses(total, found, view.counts(), dict(passes.calls))
+
+
+def described(found: Losses) -> dict[str, Tensor]:
+    """Means for the log, by what the predictions have begun with, see ``role``."""
+    groups: dict[str, list[dict[str, Tensor]]] = {}
+    for x in found.scored:
+        groups.setdefault(role(x.draw, x.step), []).append(x.terms)
+    return {"total": found.total} | {
+        f"{name}/{key}": torch.stack([terms[key] for terms in rows]).mean()
+        for name, rows in groups.items()
+        for key in rows[0]
+    }

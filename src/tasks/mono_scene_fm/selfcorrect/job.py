@@ -65,6 +65,7 @@ from ..redraw import scene as drawing
 from ..redraw.body import Bodies
 from ..redraw.film import VERSION as FRAMES
 from ..redraw.film import Film, Frames
+from ..redraw.marks import Marks
 from ..training.data import Dataset, Example
 from ..training.disk import SharedDisk, digest
 from ..training.ending import RECORD_SECONDS, end_failed, guard, publish
@@ -195,13 +196,18 @@ def drawn_by(real: Callable[..., Tensor]) -> Redraw:
     """Both sides call the same values by the same names."""
 
     def redraw(
-        scene: PhysicalScene, camera: Camera, frames: Tensor, slots: PlayerSlots
+        scene: PhysicalScene,
+        camera: Camera,
+        frames: Tensor,
+        slots: PlayerSlots,
+        marks: Marks | None = None,  # of the contacts, for ``rollout`` alone
     ) -> Tensor:
         result: Tensor = real(
             drawing.DrawnScene(**scene._asdict()),
             raster.Camera(*camera),
             frames,
             slots,
+            marks,
         )
         return result
 

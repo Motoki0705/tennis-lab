@@ -105,17 +105,15 @@ def quantize(uv: Tensor, cells: Tensor) -> Tensor:
     return torch.where(cells > 0, centre, uv)
 
 
-def values(now: Points, drawn: Points, times: list[float]) -> Tensor:
+def told(now: Points, drawn: Points, shown: Tensor) -> Tensor:
     """[N,F,J,7]: position, depth, displacement, and whether either of them is valid.
 
     ``drawn`` is the estimate that was drawn last, and invalid where there is none yet.
-    The displacement from it is exact. Only the position is made coarse.
+    The displacement from it is exact, and the position is told as it is ``shown``.
     """
-    uv = now.uv
-    cells = uv.new_tensor([cell(s) for s in times])[:, None, None, None]
+    uv, valid, moved = now.uv, now.valid, now.valid & drawn.valid
     size = uv.new_tensor(IMAGE_SIZE)
-    valid, moved = now.valid, now.valid & drawn.valid
-    place = (2 * quantize(uv, cells) + 1) / size - 1  # -1 to 1 inside the image
+    place = (2 * shown + 1) / size - 1  # -1 to 1 inside the image
     depth = torch.log(torch.where(valid, now.depth, 10.0) / 10)
     change = (uv - drawn.uv) / UNIT
     return torch.cat(
@@ -128,6 +126,12 @@ def values(now: Points, drawn: Points, times: list[float]) -> Tensor:
         ),
         -1,
     )
+
+
+def values(now: Points, drawn: Points, times: list[float]) -> Tensor:
+    """What is ``told``, with coarse positions at the first ``times``."""
+    cells = now.uv.new_tensor([cell(s) for s in times])[:, None, None, None]
+    return told(now, drawn, quantize(now.uv, cells))
 
 
 def nowhere(like: Points) -> Points:

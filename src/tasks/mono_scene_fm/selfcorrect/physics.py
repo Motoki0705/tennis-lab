@@ -19,7 +19,7 @@ from torch.nn import functional as F
 
 from src.utils.physics.ball.dynamics import BallField, acceleration
 
-from .config import EventSettings, PhysicsSettings
+from .config import ContactSettings, EventSettings, PhysicsSettings
 from .contacts import BOUNCE, Targets
 from .network import Events
 
@@ -44,7 +44,7 @@ def falling(velocity: Tensor, drag: float) -> Tensor:
     return acceleration(velocity, zero, BallField(GRAVITY, k, k * 0, zero))
 
 
-def event_losses(found: Events, targets: Targets, cfg: EventSettings) -> Terms:
+def event_losses(found: Events, targets: Targets, cfg: ContactSettings) -> Terms:
     logits, until, hitter = (x.float() for x in found)
     heat = F.binary_cross_entropy_with_logits(logits, targets.heat, reduction="none")
     wrong = huber(until - targets.until, cfg.tte_scale)

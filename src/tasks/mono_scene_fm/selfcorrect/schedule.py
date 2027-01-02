@@ -9,9 +9,9 @@ from __future__ import annotations
 import math
 import random
 from collections.abc import Sequence
-from typing import Literal, NamedTuple
+from typing import Literal, NamedTuple, Protocol
 
-from .config import Config
+from .config import Common, Config
 from .network import SUBLAYERS, Kept
 
 Frequency = Literal["none", "middle", "every-4", "every", "last"]
@@ -58,8 +58,12 @@ class Draw(NamedTuple):
     first: Kept
     second: Kept
 
+    @property
+    def redrawn(self) -> bool:
+        return self.kind == "redrawn"
 
-def _kept(cfg: Config, rng: random.Random) -> Kept:
+
+def residuals(cfg: Common, rng: random.Random) -> Kept:
     """Stochastic depth: a residual is left out, or grows by what others lose."""
     rows = []
     for layer in range(1, cfg.layers + 1):
@@ -87,7 +91,7 @@ def draws(cfg: Config, key: str) -> list[Draw]:
             s = min(max(s, SMALLEST), 1 - SMALLEST)
             due = rng.random() < cfg.redrawn
             kind = drawn_kind(cfg) if due else "projected"
-        found.append(Draw(s, kind, _kept(cfg, rng), _kept(cfg, rng)))
+        found.append(Draw(s, kind, residuals(cfg, rng), residuals(cfg, rng)))
     return found
 
 
@@ -104,5 +108,12 @@ def under(cfg: Config, found: Sequence[Draw]) -> list[Draw]:
     ]
 
 
-def draws_a_picture(found: Sequence[Draw]) -> bool:
-    return any(d.kind == "redrawn" for d in found)
+class Planned(Protocol):
+    """A draw of any training, as far as the supply of its frames has to know it."""
+
+    @property
+    def redrawn(self) -> bool: ...
+
+
+def draws_a_picture(found: Sequence[Planned]) -> bool:
+    return any(d.redrawn for d in found)
