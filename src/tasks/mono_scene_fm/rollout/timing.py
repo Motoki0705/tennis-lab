@@ -466,6 +466,7 @@ def time_sampler(
                     0,
                     drawing=drawing,
                     starts=(),
+                    rule="step-before",
                     redraw=trial.supply.redraw,
                     film=functools.partial(trial.supply.frames, view),
                 )

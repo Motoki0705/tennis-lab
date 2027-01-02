@@ -21,7 +21,12 @@
 | [terms.py](terms.py) | 1 回の予測の、全部の損失。重みを掛ける前と後の値と、教師の件数 |
 | [objective.py](objective.py) | 1 更新の予測の順と、その間の受け渡し |
 | [updater.py](updater.py)・[run.py](run.py) | 学習率と記録。[selfcorrect/run.py](../selfcorrect/run.py) に渡す `Learner` |
-| [sampler.py](sampler.py) | 16 ステップの生成 |
+| [sampler.py](sampler.py) | 16 ステップの生成。描くステップと、変位の決まりを受け取る |
+| [conditions.py](conditions.py) | 比べる生成の一覧と、同じ入力のステップを 1 回で済ませる木 |
+| [evaluate.py](evaluate.py)・[generations.py](generations.py) | 生成（GPU）と採点（CPU）のジョブ。視点ごとに保存し、途中から続ける |
+| [readings.py](readings.py) | 保存した生成から読む値。位置・動き・接触・信頼度・足・打球時の距離 |
+| [choice.py](choice.py) | 描くステップを選ぶ規則（[E038.md](../../../../knowledge/research/4891-qwen4-fm/experiments/E038.md) に先に登録した物） |
+| [results.py](results.py)・[report.py](report.py) | 選ぶための表（段 A）と、主評価の表（段 B） |
 | [job.py](job.py)・[study.py](study.py) | サーバーのジョブの入口と、[selfcorrect/job.py](../selfcorrect/job.py) に渡す `Study` |
 | [timing.py](timing.py) | 1 更新と 1 生成の時間と最大メモリ。特徴は乱数で、読み込みは含まない |
 | [gradients.py](gradients.py)・[weights.py](weights.py) | 各損失が共有の層を引く強さと、そこから損失の係数を決める規則 |
@@ -40,8 +45,10 @@
 
 - 呼び出しの間では、状態にも、前の推定から読む値にも勾配を通さない。読んだ値を使う側は学ぶ。
 - Rollout の 1 つ目の状態は、組のノイズと、先頭が見た行き先を混ぜて作る。速度の教師は、その状態から本当の行き先へ向かう速度（補正速度）。
-- **変位の基準点。** 学習の Rollout では、描いても描かなくても先頭が基準点になる（`t+1` で変位 0・有効）。推論では、描いたか `starts` に入れた
-  ステップだけが基準点になり、どちらも無い生成では変位はずっと無効（基本 FM の履歴ありと同じ入力）。Visual なしの推論で、どちらの形を使うかは後で決める事として残す。
+- **変位の基準点。** 学習の Rollout では、描いても描かなくても先頭が基準点になる（`t+1` で変位 0・有効）。推論の決まりは 2 つあり、
+  `sample(rule=…)` で必ず選ぶ（既定値は無い）。どちらを使うかは E038.md の「変位の基準」に書く。
+  - `step-before`: 1 つ前の推定からの変位。描いた直後と、`starts` に入れたステップの直後と、2 ステップ目は 0。いつも有効で、学習と同じ形になる。
+  - `last-start`: 最後に描いたか `starts` に入れたステップからの変位。まだ無ければ無効。
 - dropout の乱数は、更新の番号と呼び出しの名前から作る。組の種類が変わっても、ほかの更新の乱数は動かない。
 
 ## 記録の読み方
@@ -76,3 +83,21 @@
 python -m src.tasks.mono_scene_fm.rollout.weights gradients.json           # 表を見るだけ
 python -m src.tasks.mono_scene_fm.rollout.weights gradients.json --write   # e038.json に書き、undecided を空にする
 ```
+
+## 評価
+
+描くステップの集合 S を 001 の検証用で選び（段 A）、選んだ S で 001 と 006 を評価する（段 B）。生成と採点は別のジョブで、どちらも
+[e038_evaluate.sh](../scripts/meiji/e038_evaluate.sh) を `meiji_ia.py submit` に渡す。
+
+| 順 | キュー | 引数 | 中身 |
+|---|---|---|---|
+| 1 | gpu | `generate steps RUN --training e038-rollout --rule RULE` | 37 条件。001 の 44 視点 |
+| 2 | cpu | `score DIRECTORY --workers 8` | 採点と `tables/results.md`。S を選ぶ |
+| 3 | gpu → cpu | `generate seeds RUN … --drawn S --second 次点` | 雑音の種 1・2。記録だけ |
+| 4 | gpu → cpu | `generate report RUN … --drawn S` | S・描かない・変位だけ同じ対照。001 と 006 の 155 視点 |
+
+- `DIRECTORY` は、生成のジョブの `summary.json` の `name`。commit・重み・条件・視点から作るので、**同じ commit で同じ引数を出し直すと、残りの視点から続く。**
+- 生成は `/hpc_share/$USER/data/mono_scene_fm/e038-generations/` に残り、Drive へは送らない（段 A で約 15 GB）。Drive に残るのは採点と表だけ。
+- `--trial` は、一番長い視点と短い視点だけで時間とメモリを測る。置き場は別になり、表では何も選ばない。
+- 1 視点の秒は、その条件を 1 つだけ生成した時の値に直してある。実際のジョブは共有するので、もっと速い。
+- 信頼度の比・利得は [calibration.py](calibration.py) と同じ定義。足の状態と接触は、件数を足してから割る。接触のしきい値は 001 で決め、001 の各クリップにはほかのクリップで決めた値を使う。
