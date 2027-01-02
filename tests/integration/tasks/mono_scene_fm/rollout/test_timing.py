@@ -91,8 +91,23 @@ def test_the_cases_have_the_passes_of_their_kind(timed):
     assert {r["frames"] for k, r in cases.items() if k[0] == "middle"} == {8}
     assert {r["frames"] for k, r in cases.items() if k[0] == "shortest"} == {4}
     assert len(timed[0]["ways"]) == 3 * len(CASES)
+    for row in timed[0]["ways_from_the_same_weights"]:
+        assert row["again"] == dict(loss=0, gradient=0)
+        assert row["twice"]["loss"] < 1e-4 and row["twice"]["gradient"] < 1e-3
     run = timed[0]["run"]
     assert run["all"]["updates"] == 20 and run["with drawings"]["updates"] == 6
+
+
+def test_a_period_has_the_draws_of_its_part_of_the_run(timed):
+    """The rollouts of this small run rise from update 4 to 8, and it draws after 14."""
+    begin, risen, drawn = (row["kinds"] for row in timed[0]["periods"])
+    assert begin["rollout"] == begin["visual"] == 0 < begin["basic"]
+    assert risen["visual"] == 0 < risen["rollout"]
+    assert drawn["basic"] == 0
+    for row in timed[0]["periods"]:
+        every = [r for r in timed[0]["rows"] if r.get("period") == row["period"]]
+        assert row["updates"] == len(every) == 3 and row["too_large"] == 0
+        assert row["seconds"] == pytest.approx(sum(r["seconds"] for r in every) / 3)
 
 
 def test_the_likelihood_and_the_velocity_pull_at_the_layers(timed):

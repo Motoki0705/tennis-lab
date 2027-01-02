@@ -28,6 +28,7 @@ from torch.nn.attention import SDPBackend, sdpa_kernel
 
 from src.utils.io import save_json_atomic
 
+from ..allmatch.data import AllMatch
 from ..features.inputs import Row
 from ..models.feedback import LimbFK
 from ..models.state import Statistics
@@ -406,15 +407,16 @@ def time_sampler(
 
 
 def training_views(allmatch: Path) -> list[Example]:
-    """All views that train, with labels and cameras but without their video."""
-    from ..allmatch.data import AllMatch
-
+    """All views that train, as ``labelled``."""
     data = AllMatch(allmatch)
-    train, _ = data.training_rows()
-    views = [data.view(row) for row in train]
+    return labelled(data, data.training_rows()[0])
+
+
+def labelled(data: AllMatch, rows: Sequence[Row]) -> list[Example]:
+    """With labels and cameras, but without their video."""
     return [
         Example(v.row, v.table, v.labels, torch.empty(0), player_slots=v.slots)
-        for v in views
+        for v in map(data.view, rows)
     ]
 
 

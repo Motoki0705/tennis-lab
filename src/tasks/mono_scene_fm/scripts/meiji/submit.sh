@@ -234,6 +234,30 @@ elif [[ ${2:-} == e037 ]]; then
         args+=(--steps "${TENNIS_MEIJI_IA_ROOT:-/hpc_share/$USER/qwen4-4891}/cache/e037-steps.safetensors")
     fi
     experiment="e037-$3"
+elif [[ ${2:-} == e038 ]]; then
+    # submit.sh plan|submit e038 check [--after RUN_ID]
+    # submit.sh plan|submit e038 train [--resume RUN_ID] [--after RUN_ID]
+    # See rollout/job.py. check needs about an hour, and no other job before train.
+    [[ $1 =~ ^(plan|submit)$ && ${3:-} =~ ^(check|train)$ ]] || exit 2
+    issue=5081
+    prior=
+    options=("${@:4}")
+    while [[ ${#options[@]} -gt 0 ]]; do
+        [[ ${options[1]:-} =~ $run_id ]] || exit 2
+        case "${options[0]}" in
+            --resume) [[ $3 == train && -z $prior ]] || exit 2; prior=${options[1]} ;;
+            --after) [[ ${#after[@]} == 0 ]] || exit 2; after=(--after "${options[1]}") ;;
+            *) exit 2 ;;
+        esac
+        options=("${options[@]:2}")
+    done
+    case "$3" in
+        check) minutes=90; memory=64G; gpu_mode=(--gpu-mode shared)
+            script=e035_run.sh; args=(e038 check) ;;
+        train) memory=256G; training e038
+            args=(e038 train ${prior:+--resume "$prior"}) ;;
+    esac
+    experiment="e038-rollout-$3"
 elif [[ ${2:-} == match ]]; then
     # submit.sh plan|submit match people MATCH undecided-split
     # submit.sh plan|submit match drawn MATCH MODEL [undecided-split]
