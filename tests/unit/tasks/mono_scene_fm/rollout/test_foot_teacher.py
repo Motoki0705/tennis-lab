@@ -11,12 +11,13 @@ from src.tasks.mono_scene_fm.rollout.feet import POINTS
 from src.tasks.mono_scene_fm.rollout.foot_teacher import (
     AIR,
     BETWEEN,
-    CANDIDATE,
     DISAGREE,
     NO_ANKLE,
     NO_BODY,
     NO_HEIGHT,
+    NOT_TRUSTED,
     REASONS,
+    RULES,
     SHORT,
     SLIDING,
     STILL,
@@ -44,6 +45,7 @@ from src.utils.io import save_json
 
 T, K = 120, len(POINTS)
 HEEL, TOES = [0, 1], [2, 3, 4, 5]
+TRUSTED = RULES.model_copy(update=dict(sliding_trusted=True))
 FLOOR = 0.06  # the soles of this player stand too high
 ALL: tuple[Mask, Mask] = np.ones(T, bool), np.ones((T, 2), bool)
 
@@ -64,7 +66,7 @@ def states(
     left: Vector,
     other: Vector | None = None,
     known: tuple[Mask, Mask] = ALL,
-    rules: Rules = CANDIDATE,
+    rules: Rules = TRUSTED,
 ) -> tuple[Found, list[int]]:
     found = foot_states(left, left if other is None else other, *known, rules)
     return found, found.states[:, 0].tolist()
@@ -85,12 +87,25 @@ def test_a_foot_that_stands_lifts_off_and_slides() -> None:
     assert found.states[1:-1, 1].tolist() == [STILL] * (T - 2)
 
 
-def test_without_sliding_such_a_foot_is_not_known() -> None:
+def test_a_foot_that_slides_is_unknown_by_its_own_reason_where_that_is_not_trusted() -> (
+    None
+):
     feet = soles()
     feet[:, 0, :, 0] += moving(2.0, 30, 60)[:, None]
-    found, left = states(feet, rules=CANDIDATE.model_copy(update=dict(slide=None)))
-    assert left[32:59] == [UNKNOWN] * 27 and reason(found, 45) == BETWEEN
-    assert left[1:30] == [STILL] * 29 and left[61:-1] == [STILL] * (T - 62)
+    trusted, found = states(feet)[0], states(feet, rules=RULES)[0]
+    slides = trusted.states == SLIDING
+    assert slides.sum() == 31 and (found.states[slides] == UNKNOWN).all()
+    assert ((found.reasons == NOT_TRUSTED) == slides).all()
+    assert (found.states[~slides] == trusted.states[~slides]).all()
+    assert (found.still == trusted.still).all()
+    assert any("unknown sliding_not_trusted" in text for text in described(found)[0])
+
+
+def test_a_short_slide_is_short() -> None:
+    feet = soles()
+    feet[:, 0, :, 0] += moving(2.0, 30, 32)[:, None]
+    found, _ = states(feet, rules=RULES)
+    assert SHORT in found.reasons and NOT_TRUSTED not in found.reasons
 
 
 def test_a_pivot_stands_on_its_toes_alone() -> None:
@@ -196,7 +211,7 @@ def tracks(left: Vector | None = None) -> Tracks:
 
 def clip(left: Vector | None = None) -> dict[str, Any]:
     now = tracks(left)
-    found: dict[str, Any] = of_clip(now, now.soles + [0, 0, 0.005], CANDIDATE)
+    found: dict[str, Any] = of_clip(now, now.soles + [0, 0, 0.005], TRUSTED)
     return found
 
 
@@ -224,7 +239,7 @@ def test_a_clip_has_every_frame_of_its_players_in_words() -> None:
     )
     states, still = by_frame(found)
     now = tracks(example_feet())
-    direct = foot_states(now.soles[:, 2], moved_soles(now)[:, 2], *ALL, CANDIDATE)
+    direct = foot_states(now.soles[:, 2], moved_soles(now)[:, 2], *ALL, TRUSTED)
     np.testing.assert_array_equal(states[:, 2], direct.states)
     np.testing.assert_array_equal(still[:, 2], direct.still)
     assert (states[:, [1, 3]] == UNKNOWN).all()
