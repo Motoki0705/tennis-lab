@@ -66,8 +66,8 @@ class BaseUpdater(ABC, Generic[Network]):
         """The losses for the log."""
 
     @abstractmethod
-    def about(self, draws: Sequence[Any]) -> Row:
-        """The ``draws`` of the update just made, for the log."""
+    def about(self, draws: Sequence[Any], found: Any) -> Row:
+        """The ``draws`` of the update just made and what it ``found``, for the log."""
 
     def step(
         self,
@@ -115,7 +115,7 @@ class BaseUpdater(ABC, Generic[Network]):
             frames=example.frames,
             learning_rate=rate,
             grad_norm_before_clip=norm,
-            **self.about(draws),
+            **self.about(draws, found),
             redrawn=pictures,  # else the weights behind a drawing stay as they are
             tensors_without_gradient=untouched,
             seconds=time.monotonic() - start,
@@ -162,5 +162,5 @@ class Updater(BaseUpdater[SceneNetwork]):
         result: dict[str, Tensor] = described(found)
         return result
 
-    def about(self, draws: Sequence[Draw]) -> Row:
+    def about(self, draws: Sequence[Draw], found: Losses) -> Row:
         return dict(draws=[dict(s=d.s, kind=d.kind) for d in draws])
