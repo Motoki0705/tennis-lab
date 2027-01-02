@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, TypeVar
 
 from pydantic import (
     BaseModel,
@@ -102,23 +102,21 @@ class PhysicsSettings(Strict):
     floor_weight: NonNegativeFloat
 
 
-class Config(Strict):
-    name: Literal[
-        "e035-selfcorrect", "e035-smoke", "e036-a", "e036-b", "e036-d", "e036-e"
-    ]
+class Common(Strict):
+    """What every training of this kind sets, also that of ``rollout``."""
+
+    name: str
     seed: int
     # The run whose draws of times, kinds and left out layers this one repeats.
     draws_of: str
-    visual: bool  # estimates are drawn into the video and read again
-    difference: bool  # beside a drawing, what it changed. Else zeros of the same size
-    events: EventSettings | None  # heads for contacts and hitters, and their losses
-    physics: PhysicsSettings | None  # losses of the flight
     features: FeatureSpec
     flipped: str  # the version with the features of the mirrored training views
     # How the training views are on disk and in RAM: as they are, or as the codes that
-    # E037 has chosen.
-    # The network gets BF16 from each, and the views that are scored always are BF16.
+    # E037 has chosen. The network gets BF16 from each, and the views that are scored
+    # always are BF16.
     grids: Literal["BF16", "Q1"]
+    events: EventSettings | None  # heads for contacts and hitters, and their losses
+    physics: PhysicsSettings | None  # losses of the flight
 
     width: PositiveInt
     heads: PositiveInt
@@ -128,19 +126,11 @@ class Config(Strict):
     rope_max_rad_per_s: PositiveFloat
     rope_base: Annotated[float, Field(gt=1)]
 
-    # Euler steps, and the steps between two drawings. Training takes the times of the
-    # earlier drawing from the same two numbers.
-    steps: PositiveInt
-    redraw_every: PositiveInt
-
+    steps: PositiveInt  # of Euler
     draws: PositiveInt  # of time and noise per update, from one view
-    pure_noise: Share  # of the draws, without any feedback
-    redrawn: Share  # of the other draws, the rest of them sees the projection alone
-
     dropout: Share
     stochastic_depth: Share  # of the last layer, proportional to the depth before it
 
-    first_weight: Share  # of the first prediction, where there is a second one
     static_weight: NonNegativeFloat
     projection_weight: NonNegativeFloat
     fk_weight: NonNegativeFloat
@@ -158,8 +148,6 @@ class Config(Strict):
     validate_every: PositiveInt
 
     def model_post_init(self, _context: object) -> None:
-        if self.difference and not self.visual:
-            raise ValueError("The difference to a drawing needs the drawing")
         if self.physics is not None and self.events is None:
             raise ValueError("The physics of a flight needs its contacts")
         if self.events is not None:
@@ -199,13 +187,41 @@ class Config(Strict):
                 )
         return int(self.updates)
 
+    def require_decided(self) -> None:
+        """Every training asks this first, and stops here if a value is still open."""
+        _ = self.total
+
     def record(self) -> dict[str, Any]:
-        """As every run writes its settings. E035 did not know what came after it, so
-        what is as in E035 is left out."""
+        """As every run writes its settings."""
+        found: dict[str, Any] = self.model_dump(mode="json")
+        return found
+
+
+class Config(Common):
+    name: Literal[
+        "e035-selfcorrect", "e035-smoke", "e036-a", "e036-b", "e036-d", "e036-e"
+    ]
+    visual: bool  # estimates are drawn into the video and read again
+    difference: bool  # beside a drawing, what it changed. Else zeros of the same size
+
+    # The steps between two drawings. Training takes the times of the earlier drawing
+    # from this and from ``steps``.
+    redraw_every: PositiveInt
+    pure_noise: Share  # of the draws, without any feedback
+    redrawn: Share  # of the other draws, the rest of them sees the projection alone
+    first_weight: Share  # of the first prediction, where there is a second one
+
+    def model_post_init(self, context: object) -> None:
+        if self.difference and not self.visual:
+            raise ValueError("The difference to a drawing needs the drawing")
+        super().model_post_init(context)
+
+    def record(self) -> dict[str, Any]:
+        """E035 did not know what came after it, so what is as in E035 is left out."""
         later = without_conditions(self.name)
         return {
             key: value
-            for key, value in self.model_dump(mode="json").items()
+            for key, value in super().record().items()
             if key not in later or value != later[key]
         }
 
@@ -227,7 +243,15 @@ def conditions_of(training: str) -> tuple[str, ...]:
     return TOGETHER.get(training, (training,))
 
 
-def leading(cfgs: Sequence[Config]) -> Config:
+def draws_estimates(cfg: Common) -> bool:
+    """Every training does, but for a condition that says otherwise."""
+    return not isinstance(cfg, Config) or cfg.visual
+
+
+Settings = TypeVar("Settings", bound=Common)
+
+
+def leading(cfgs: Sequence[Settings]) -> Settings:
     """The first of the conditions that train side by side. Its updates are those of all:
     they take the same views in the same order, with the same draws, and need no other
     frames than it does."""
@@ -238,7 +262,7 @@ def leading(cfgs: Sequence[Config]) -> Config:
         found = cfg.model_dump(exclude=own)
         if wrong := [key for key in expected if found[key] != expected[key]]:
             raise ValueError(f"{cfg.name} beside {first.name}: another {wrong}")
-        if cfg.visual and not first.visual:
+        if draws_estimates(cfg) and not draws_estimates(first):
             raise ValueError(f"{cfg.name} draws, so it comes before {first.name}")
     return first
 

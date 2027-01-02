@@ -19,7 +19,7 @@ from ..models.state import Scene, Statistics
 from ..models.transformer import PlayerSlots
 from ..training.data import Example
 from ..training.objective import fk_loss, masked_mse, projected_huber
-from .config import Config
+from .config import Common
 from .contacts import Known, Targets, of_view
 from .geometry import (
     Camera,
@@ -130,19 +130,24 @@ class Teacher(NamedTuple):
         )
 
 
+class Shares(NamedTuple):
+    """How much the losses count that ask for a plausible estimate, at a flow time. Early
+    estimates are blurred anyway."""
+
+    reach: float
+    flight: float  # of the ball
+
+
 def contact_terms(
-    cfg: Config,
+    cfg: Common,
     fk: LimbFK,
     events: Events,
     targets: Targets,
     found: Scene,
     truth: Scene,
-    s: float,
+    shares: Shares,
 ) -> dict[str, Tensor]:
-    """What the conditions D and E add, every loss as it is and as it counts.
-
-    What asks for a plausible estimate counts ``s``: early ones are blurred anyway.
-    """
+    """What the conditions D and E add, every loss as it is and as it counts."""
     if cfg.events is None:
         raise ValueError("No settings for the contacts")
     weights = cfg.events
@@ -151,7 +156,7 @@ def contact_terms(
         heatmap=weights.event_weight,
         tte=weights.event_weight * weights.tte_weight,
         hitter=weights.hitter_weight,
-        reach=weights.reach_weight * s,
+        reach=weights.reach_weight * shares.reach,
     )
     at = at_contacts(found.ball, targets, weights.drag)
     body = joints(fk, Scene(*(x[None] for x in found)))[0]
@@ -161,24 +166,24 @@ def contact_terms(
             found.ball, truth.ball, at, targets, physics, weights.drag
         )
         share |= dict(
-            velocity=physics.velocity_weight * s,
-            dynamics=physics.dynamics_weight * s,
-            bounce=physics.bounce_weight * s,
-            contact=physics.contact_weight * s,
-            floor=physics.floor_weight * s,
+            velocity=physics.velocity_weight * shares.flight,
+            dynamics=physics.dynamics_weight * shares.flight,
+            bounce=physics.bounce_weight * shares.flight,
+            contact=physics.contact_weight * shares.flight,
+            floor=physics.floor_weight * shares.flight,
         )
     counted = {f"weighted_{name}": terms[name] * share[name] for name in terms}
     return terms | counted | dict(reach_m=distance)
 
 
 def scene_loss(
-    cfg: Config,
+    cfg: Common,
     fk: LimbFK,
     clip: Clip,
     teacher: Teacher,
     velocity: tuple[Scene, Scene],  # predicted, and that of the path
     clean: Scene,
-    s: float,
+    shares: Shares,
     events: Events | None = None,
     targets: Targets | None = None,
 ) -> dict[str, Tensor]:
@@ -208,7 +213,7 @@ def scene_loss(
         * (terms["projection_ball"] + terms["projection_pelvis"])
     )
     if events is not None and targets is not None:
-        more = contact_terms(cfg, fk, events, targets, found, truth, s)
+        more = contact_terms(cfg, fk, events, targets, found, truth, shares)
         terms["total"] = terms["total"] + sum(
             value for name, value in more.items() if name.startswith("weighted_")
         )
@@ -342,7 +347,9 @@ def losses(
         pair = Scene(*(x[row] for x in velocity)), Scene(*(x[i] for x in path))
         end = Scene(*(x[row] for x in ends))
         own = None if events is None else Events(*(x[row] for x in events))
-        return scene_loss(cfg, fk, clip, teacher, pair, end, draws[i].s, own, targets)
+        s = draws[i].s
+        shares = Shares(reach=s, flight=s)
+        return scene_loss(cfg, fk, clip, teacher, pair, end, shares, own, targets)
 
     alone = [loss(first, clean, said, i, i) for i in range(len(draws))]
     corrected = {}

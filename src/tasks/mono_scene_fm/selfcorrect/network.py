@@ -27,7 +27,7 @@ from torch.utils.checkpoint import checkpoint
 
 from ..models.state import Scene
 from ..models.transformer import PlayerSlots, angles, rotate, sinusoid, spatial_grid
-from .config import Config, EventSettings
+from .config import Common, Config, EventSettings
 
 VALUES = 7  # of a projected point, see ``geometry``
 JOINTS = 22
@@ -263,13 +263,20 @@ def present(slots: PlayerSlots) -> list[int]:
     return [i for i, taken in enumerate(slots) if taken]
 
 
-class SceneNetwork(nn.Module):
-    positions: Tensor
+class Tokens(nn.Module):
+    """A scene as one token of the ball and one of every player at each frame, and one of
+    every player for all frames: what goes into the layers and comes out of them.
 
-    def __init__(self, cfg: Config):
+    ``values`` are the numbers that the network gets of every point of its estimate. A
+    subclass makes its layers, and ``last`` after them.
+    """
+
+    last: nn.Linear
+
+    def __init__(self, cfg: Common, values: int):
         super().__init__()
         self.cfg = cfg
-        d, channels = cfg.width, cfg.features.channels
+        d = cfg.width
         self.ball_in, self.ball_out = nn.Linear(3, d), zeros(nn.Linear(d, 3))
         self.player_in, self.player_out = nn.Linear(135, d), zeros(nn.Linear(d, 135))
         self.static_in, self.static_out = nn.Linear(11, d), zeros(nn.Linear(d, 11))
@@ -281,23 +288,94 @@ class SceneNetwork(nn.Module):
         )
         self.offset = nn.Linear(1, d)  # of a frame within the two of its grid
         self.player_points = nn.Sequential(
-            nn.Linear(JOINTS * VALUES, d), nn.SiLU(), nn.Linear(d, d)
+            nn.Linear(JOINTS * values, d), nn.SiLU(), nn.Linear(d, d)
         )
         self.ball_points = nn.Sequential(
-            nn.Linear(VALUES, d), nn.SiLU(), nn.Linear(d, d)
+            nn.Linear(values, d), nn.SiLU(), nn.Linear(d, d)
         )
+
+    def geometry(self, values: Tensor) -> Tensor:
+        """[N,F,1+22P,V] of the points, see ``geometry.values``, to [N,F,1+P,D]."""
+        players = values[:, :, 1:].unflatten(2, (-1, JOINTS)).flatten(-2)
+        ball = self.ball_points(values[:, :, :1].flatten(-2))
+        return torch.cat((ball[:, :, None], self.player_points(players)), 2)
+
+    def _times(self, frames: int, objects: int, static: int) -> tuple[Tensor, Tensor]:
+        """The rotary phase of every token, and the place of a frame within its grid."""
+        cfg = self.cfg
+        k = torch.arange(frames, device=self.kind.device)
+        # As in ``temporal_phase``: seconds are not rounded before the frequencies.
+        seconds = F.pad((k.double() / 30).repeat_interleave(objects), (0, static))
+        phase = angles(
+            seconds,
+            cfg.width // cfg.heads,
+            max_frequency=cfg.rope_max_rad_per_s,
+            base=cfg.rope_base,
+        ).float()
+        place = (2 * (k % 2) - 1).float()
+        if frames % 2:
+            place[-1] = 0  # alone in its grid
+        return phase, self.offset(place[:, None, None])
+
+    def embed(self, state: Scene, who: Sequence[int]) -> Tensor:
+        """[N,F(1+P)+P,D]: by frame the ball and the players, and then the static ones."""
+        name = (
+            self.kind[1]
+            + self.side[[i // 2 for i in who]]
+            + self.partner[[i % 2 for i in who]]
+        )
+        moving = torch.cat(
+            (
+                (self.ball_in(state.ball) + self.kind[0])[:, :, None],
+                self.player_in(state.players) + name,
+            ),
+            2,
+        )
+        static = self.static_in(state.static) + name - self.kind[1] + self.kind[2]
+        return torch.cat((moving.flatten(1, 2), static), 1)
+
+    def normal(self, x: Tensor, time: Tensor) -> Tensor:
+        """What the last linear layers read."""
+        shift, scale = self.last(time).float()[:, None].chunk(2, -1)
+        return rms_norm(x) * (1 + scale) + shift
+
+    def velocity(self, x: Tensor, frames: int, objects: int) -> Scene:
+        """From ``normal``."""
+        moving = x[:, : frames * objects].unflatten(1, (frames, objects))
+        return Scene(
+            self.ball_out(moving[:, :, 0]).float(),
+            self.player_out(moving[:, :, 1:]).float(),
+            self.static_out(x[:, frames * objects :]).float(),
+        )
+
+
+def require_same_clip(state: Scene, video: Tensor, who: Sequence[int]) -> None:
+    _, frames, players, _ = state.players.shape
+    if players != len(who) or video.shape[0] != (frames + 1) // 2:
+        raise ValueError("The state, the slots and the video are of different clips")
+
+
+def event_heads(cfg: Common, events: EventSettings) -> EventHeads:
+    """After all shared weights, and from a seed of its own. ``manual_seed`` of torch
+    itself would also change the dropout of the GPU."""
+    with torch.random.fork_rng(devices=[]):
+        torch.default_generator.manual_seed(cfg.seed + 1)
+        return EventHeads(cfg.width, events)
+
+
+class SceneNetwork(Tokens):
+    cfg: Config
+    positions: Tensor
+
+    def __init__(self, cfg: Config):
+        super().__init__(cfg, VALUES)
+        d, channels = cfg.width, cfg.features.channels
         self.change = nn.Linear(2 * channels, d)  # the drawing and what it changed
         self.layers = nn.ModuleList(
             Block(cfg, layer in cfg.redraw_layers) for layer in range(1, cfg.layers + 1)
         )
         self.last = zeros(nn.Linear(d, 2 * d))
-        self.heads: EventHeads | None = None
-        if cfg.events is not None:
-            # After all shared weights, and from a seed of its own. ``manual_seed`` of
-            # torch itself would also change the dropout of the GPU.
-            with torch.random.fork_rng(devices=[]):
-                torch.default_generator.manual_seed(cfg.seed + 1)
-                self.heads = EventHeads(d, cfg.events)
+        self.heads = None if cfg.events is None else event_heads(cfg, cfg.events)
         self.register_buffer(
             "positions", spatial_grid(channels, *cfg.features.grid), persistent=False
         )
@@ -333,28 +411,6 @@ class SceneNetwork(nn.Module):
         result: Tensor = again(project, redrawn, video.features)
         return result
 
-    def geometry(self, values: Tensor) -> Tensor:
-        """[N,F,1+22P,7] of ``geometry.values`` to [N,F,1+P,D]."""
-        players = values[:, :, 1:].unflatten(2, (-1, JOINTS)).flatten(-2)
-        ball = self.ball_points(values[:, :, :1].flatten(-2))
-        return torch.cat((ball[:, :, None], self.player_points(players)), 2)
-
-    def _times(self, frames: int, objects: int, static: int) -> tuple[Tensor, Tensor]:
-        """The rotary phase of every token, and the place of a frame within its grid."""
-        k = torch.arange(frames, device=self.kind.device)
-        # As in ``temporal_phase``: seconds are not rounded before the frequencies.
-        seconds = F.pad((k.double() / 30).repeat_interleave(objects), (0, static))
-        phase = angles(
-            seconds,
-            self.cfg.width // self.cfg.heads,
-            max_frequency=self.cfg.rope_max_rad_per_s,
-            base=self.cfg.rope_base,
-        ).float()
-        place = (2 * (k % 2) - 1).float()
-        if frames % 2:
-            place[-1] = 0  # alone in its grid
-        return phase, self.offset(place[:, None, None])
-
     def forward(
         self,
         state: Scene,  # N,F,3 and N,F,P,135 and N,P,11
@@ -375,26 +431,10 @@ class SceneNetwork(nn.Module):
         ``kept``, dropout and stochastic depth are on, and only then.
         """
         who = present(slots)
+        require_same_clip(state, video.features, who)
         draws, frames, players, _ = state.players.shape
         objects = 1 + players
-        if players != len(who) or video.features.shape[0] != (frames + 1) // 2:
-            raise ValueError(
-                "The state, the slots and the video are of different clips"
-            )
-        name = (
-            self.kind[1]
-            + self.side[[i // 2 for i in who]]
-            + self.partner[[i % 2 for i in who]]
-        )
-        moving = torch.cat(
-            (
-                (self.ball_in(state.ball) + self.kind[0])[:, :, None],
-                self.player_in(state.players) + name,
-            ),
-            2,
-        )
-        static = self.static_in(state.static) + name - self.kind[1] + self.kind[2]
-        x = torch.cat((moving.flatten(1, 2), static), 1)
+        x = self.embed(state, who)
         time = self.time(sinusoid(1000 * s, self.cfg.width))
         phase, query = self._times(frames, objects, players)
         query = query.expand(draws, -1, objects, -1)
@@ -426,12 +466,5 @@ class SceneNetwork(nn.Module):
             events = self.heads(
                 x[:, : frames * objects].unflatten(1, (frames, objects))
             )
-        shift, scale = self.last(time).float()[:, None].chunk(2, -1)
-        x = rms_norm(x) * (1 + scale) + shift
-        moving = x[:, : frames * objects].unflatten(1, (frames, objects))
-        velocity = Scene(
-            self.ball_out(moving[:, :, 0]).float(),
-            self.player_out(moving[:, :, 1:]).float(),
-            self.static_out(x[:, frames * objects :]).float(),
-        )
+        velocity = self.velocity(self.normal(x, time), frames, objects)
         return Prediction(velocity, events)

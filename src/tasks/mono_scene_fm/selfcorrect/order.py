@@ -6,14 +6,17 @@ features and the frames can therefore look ahead as far as there is room for the
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from itertools import islice
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import torch
 
-from .config import Config
-from .schedule import Draw, draws_a_picture, of_update
+from .config import Common, Config
+from .schedule import draws_a_picture, of_update
+
+# What the update after so many ones draws, by the configuration.
+Plan = Callable[[Any, int], list[Any]]
 
 
 class Step(NamedTuple):
@@ -22,14 +25,16 @@ class Step(NamedTuple):
     done: int  # the updates before it
     view: int  # position in the training rows of ``allmatch.data.AllMatch``
     mirrored: bool
-    draws: list[Draw]
+    draws: list[Any]  # as its training plans them, see ``schedule.Planned``
 
     @property
     def redrawn(self) -> bool:
         return bool(draws_a_picture(self.draws))
 
 
-def steps(cfg: Config, views: int, start: int = 0) -> Iterator[Step]:
+def steps(
+    cfg: Common, views: int, start: int = 0, plan: Plan = of_update
+) -> Iterator[Step]:
     """The updates after ``start`` ones, without an end: ``cfg.updates`` may be open."""
     epoch, first = divmod(start, 2 * views)
     done = start
@@ -39,7 +44,7 @@ def steps(cfg: Config, views: int, start: int = 0) -> Iterator[Step]:
         order = torch.randperm(2 * views, generator=rng).tolist()
         for index in islice(order, first, None):
             mirrored, view = divmod(index, views)
-            yield Step(done, view, bool(mirrored), of_update(cfg, done))
+            yield Step(done, view, bool(mirrored), plan(cfg, done))
             done += 1
         epoch, first = epoch + 1, 0
 
