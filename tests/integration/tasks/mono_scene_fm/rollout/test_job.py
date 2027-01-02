@@ -1,5 +1,6 @@
 """The jobs of E038 from their command line to their files, on the small server of E035."""
 
+import json
 from contextlib import nullcontext
 from functools import partial
 from pathlib import Path
@@ -138,6 +139,16 @@ def test_the_pilot_gives_the_weights_and_keeps_its_own_to_itself(server, monkeyp
         (NAME, PILOT), (cfg, first), strict=True
     ))[name])
     monkeypatch.setattr(job, "VIEWS", 2)
+    reports: list[str] = []  # as they were while the job ran
+    write = job.save_json_atomic
+
+    def kept_too(report, path):
+        written = write(report, path)
+        if path.name == "gradients.json":
+            reports.append(path.read_text())
+        return written
+
+    monkeypatch.setattr(job, "save_json_atomic", kept_too)
     output = server.begin(RUN, "pilot")
     summary = read(output / "summary.json")
     assert summary["experiment"] == PILOT
@@ -158,6 +169,11 @@ def test_the_pilot_gives_the_weights_and_keeps_its_own_to_itself(server, monkeyp
             m["draws"] for m in report["measured"] if (m["look"], m["step"]) == (look, step)
         )
     assert {m["averaged_weights"] for m in report["measured"]} == {"ema 0.999"}
+    # Whoever waits for the weights needs the first of them and not the end of the job.
+    early = json.loads(reports[0])
+    assert [(m["look"], m["step"]) for m in early["measured"]] == measured[:1]
+    for key in ("config", "weights", "settings"):
+        assert early[key] == report[key]
     last = lines(output / "gradients/run-20.jsonl")
     assert report["settings"]["nll_weight"] == report["weights"]["nll"]["weight"] > 0
     assert report["weights"]["nll"]["draws"] == len(last) == 2 * cfg.draws
