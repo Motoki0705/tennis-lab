@@ -4,6 +4,10 @@ A foot is in the air, still, sliding, or its state is unknown. Two things have t
 frame of cam0: the soles of the adopted body, and the same soles moved to where the ankle was
 triangulated. Everything else is unknown, with its reason, and is no target of any loss.
 
+Sliding is not trusted so far. Of ten such places in the training videos one was a slide: most
+were a foot that swings low, is about to land, or only moves in the estimate. They are unknown
+by a reason of their own, so that somebody can go through them.
+
 The body of the adopted version has no shoes, and its feet are some centimetres too high or too
 low. So heights are from where the soles of this player stand in this clip: the median of the
 lowest point over all frames at which it stays where it is. That is measured once, here.
@@ -54,8 +58,9 @@ REASONS = (
     "disagree",  # the two soles are in different states, or still at different points
     "between",  # neither of them fits a state
     "short",
+    "sliding_not_trusted",
 )
-NO_BODY, NO_ANKLE, NO_HEIGHT, DISAGREE, BETWEEN, SHORT = range(6)
+NO_BODY, NO_ANKLE, NO_HEIGHT, DISAGREE, BETWEEN, SHORT, NOT_TRUSTED = range(7)
 Vector: TypeAlias = NDArray[np.float64]
 Mask: TypeAlias = NDArray[np.bool_]
 Index: TypeAlias = NDArray[np.int64]
@@ -67,17 +72,23 @@ class Rules(Strict):
     near: PositiveFloat  # a point touches the floor up to so far from it
     air: PositiveFloat  # a foot is in the air if all of its points are higher
     still: PositiveFloat  # a point that touches and is slower stays where it is
-    # A foot slides if all of its points touch and are faster. None: no foot is said to
-    # slide, and one that looks like it is ``between``.
-    slide: PositiveFloat | None
+    slide: PositiveFloat  # a foot slides if all of its points touch and are faster
     together: NonNegativeFloat  # and the cosine of each with their mean direction
+    sliding_trusted: bool  # else such a foot is unknown
     frames: PositiveInt  # of cam0, that a state lasts
     standing: PositiveInt  # frames behind the height of a player in a clip
 
 
-# The first candidates of #5081 §3.5. It has no value for ``air`` and ``together``.
-CANDIDATE = Rules(
-    near=0.04, air=0.08, still=0.3, slide=0.6, together=0.9, frames=4, standing=30
+# Chosen for #5081 from the training clips.
+RULES = Rules(
+    near=0.04,
+    air=0.08,
+    still=0.3,
+    slide=0.6,
+    together=0.9,
+    sliding_trusted=False,
+    frames=4,
+    standing=30,
 )
 
 
@@ -137,8 +148,7 @@ def classify(soles: Vector, height: float, rules: Rules) -> tuple[Index, Mask]:
     states = np.full(soles.shape[:2], UNKNOWN)
     states[(above > rules.air).all(-1)] = AIR
     states[still.any(-1)] = STILL
-    if rules.slide is not None:
-        states[(touch & along & (speed > rules.slide)).all(-1)] = SLIDING
+    states[(touch & along & (speed > rules.slide)).all(-1)] = SLIDING
     return states, still
 
 
@@ -177,6 +187,9 @@ def foot_states(
             if last - first + 1 < rules.frames and states[first, side] != UNKNOWN:
                 states[first : last + 1, side] = UNKNOWN
                 reasons[first : last + 1, side] = SHORT
+    if not rules.sliding_trusted:
+        reasons[states == SLIDING] = NOT_TRUSTED
+        states[states == SLIDING] = UNKNOWN
     still &= (states == STILL)[..., None]
     return Found(states, still, np.where(states == UNKNOWN, reasons, -1))
 
@@ -453,12 +466,12 @@ def main() -> None:
     parser.add_argument("--inputs", type=Path, required=True)
     parser.add_argument("--teacher", type=Path, required=True, help="adopted version")
     parser.add_argument("--checkpoints", type=Path, required=True)
-    parser.add_argument("--rules", type=Path, help="a JSON file, not the candidates")
+    parser.add_argument("--rules", type=Path, help="a JSON file, not those of #5081")
     parser.add_argument("--output", type=Path, required=True, help="a new JSON file")
     args = parser.parse_args()
     if args.output.exists():
         raise FileExistsError(args.output)
-    rules = CANDIDATE
+    rules = RULES
     if args.rules is not None:
         rules = Rules.model_validate_json(args.rules.read_bytes())
     inputs, teacher = (
