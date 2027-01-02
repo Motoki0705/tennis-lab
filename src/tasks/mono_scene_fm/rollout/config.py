@@ -6,7 +6,8 @@ begin before all are chosen. Two other trainings have a name of their own, so th
 goes on from their weights, and may begin:
 
     PILOT    the first part of the run, without the fall of the learning rate. The weights
-             of the losses are measured with what it has learned
+             of the losses are measured with what it has learned, and its own stay as
+             they were
     TRIAL    a few updates of every kind on a few views, to try the code
 """
 

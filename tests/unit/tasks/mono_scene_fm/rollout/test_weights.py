@@ -87,6 +87,7 @@ ONE = dict(weight=1.0)
 def test_the_run_gets_the_weights_and_may_begin(files, monkeypatch, capsys):
     path, arguments = PATHS[NAME], ["weights", str(files / "gradients.json")]
     before, text = load().record(), path.read_text()
+    pilot = load(PILOT).record()
     monkeypatch.setattr("sys.argv", arguments)
     rule.main()
     assert path.read_text() == text
@@ -110,9 +111,12 @@ def test_the_run_gets_the_weights_and_may_begin(files, monkeypatch, capsys):
             }
     assert before == after
     assert "\n  \"rollout_rise\": [20000, 40000],\n" in path.read_text()
-    # A second time there is nothing left to decide.
-    with pytest.raises(ValueError, match="other settings"):
+    # The pilot keeps the weights that it was trained with, so its table can be read again.
+    assert load(PILOT).record() == pilot
+    with pytest.raises(ValueError, match="everything that is undecided"):
         rule.main()
+    monkeypatch.setattr("sys.argv", arguments)
+    rule.main()
 
 
 def test_weights_of_another_measurement_are_refused(files, monkeypatch):
