@@ -32,9 +32,10 @@ from ..features.inputs import Row
 from ..models.feedback import LimbFK
 from ..models.state import Statistics
 from ..models.transformer import PlayerSlots
+from ..redraw.marks import Marks
 from ..training.data import Example, statistics
 from ..training.runner import order_at
-from .config import Config, load
+from .config import Common, Config, load
 from .geometry import Camera, PhysicalScene
 from .network import SceneNetwork
 from .objective import Redraw, clip_of
@@ -63,8 +64,8 @@ Planned = tuple[Example, list[Draw]]
 class Clock:
     """The time and the memory at every mark, without waiting for the GPU before the end."""
 
-    def __init__(self, device: torch.device):
-        self.device = device
+    def __init__(self, device: torch.device, parts: Sequence[str] = PARTS):
+        self.device, self.parts = device, parts
         self.marks: list[tuple[str, Any]] = []
         self.memory: dict[str, int] = {}
         self("start")
@@ -80,7 +81,7 @@ class Clock:
 
     def seconds(self) -> dict[str, float]:
         """An update without feedback has no history, no drawing and no second part."""
-        found = dict.fromkeys(PARTS, 0.0)
+        found = dict.fromkeys(self.parts, 0.0)
         if self.device.type == "cuda":
             self.marks[-1][1].synchronize()
         for (_, begin), (part, end) in zip(self.marks, self.marks[1:], strict=False):
@@ -92,7 +93,7 @@ class Clock:
 class RandomGrids:
     """Features and drawings of any length from one storage, as large as the longest."""
 
-    def __init__(self, cfg: Config, frames: int, device: torch.device):
+    def __init__(self, cfg: Common, frames: int, device: torch.device):
         dtype = torch.bfloat16 if device.type == "cuda" else torch.float32
         shape = cfg.features.shape(frames)
         rng = torch.Generator(device=device).manual_seed(cfg.seed)
@@ -106,7 +107,12 @@ class RandomGrids:
         return replace(example, features=self.video[: (example.frames + 1) // 2])
 
     def __call__(
-        self, scene: PhysicalScene, camera: Camera, frames: Tensor, slots: PlayerSlots
+        self,
+        scene: PhysicalScene,
+        camera: Camera,
+        frames: Tensor,
+        slots: PlayerSlots,
+        marks: Marks | None = None,
     ) -> Tensor:
         return self.drawing[: (len(scene.ball) + 1) // 2].clone()
 
