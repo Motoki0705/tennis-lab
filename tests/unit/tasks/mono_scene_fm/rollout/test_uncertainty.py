@@ -9,23 +9,25 @@ from torch import Tensor
 
 from src.tasks.mono_scene_fm.rollout.uncertainty import Nll, bounded, nll
 
-LIMITS = (-8.0, 8.0)
+# Of #5081, 3.4: errors in patches of 16 pixels and in metres, variances of 1/64 to 64.
+MOST = math.log(64)
+LIMITS = (-MOST, MOST)
 
 
 def loss(predicted: Tensor, teacher: Tensor, raw: Tensor, valid: Any) -> Nll:
     on = torch.as_tensor(valid, dtype=torch.bool).expand(raw.shape)
-    return nll(predicted, teacher, raw, on, pixels=32.0, metres=1.0, limits=LIMITS)
+    return nll(predicted, teacher, raw, on, pixels=16.0, metres=1.0, limits=LIMITS)
 
 
 def raw_of(s: float) -> float:
     """What the network has to say for the log variance ``s``."""
-    return 8 * math.atanh(s / 8)
+    return 2 * math.atanh(s / MOST)
 
 
 def test_numbers_by_hand_with_points_that_are_valid_for_one_part_only() -> None:
     teacher = torch.tensor([[100.0, 50, 20], [0, 0, 7], [700, 400, 30]])
-    # Off by (32, 64) px and 3 m, by 2 m, and by (-16, 0) px. The rest is not valid.
-    predicted = teacher + torch.tensor([[32.0, 64, 3], [9e9, -9e9, -2], [-16, 0, 9e9]])
+    # Off by (16, 32) px and 3 m, by 2 m, and by (-8, 0) px. The rest is not valid.
+    predicted = teacher + torch.tensor([[16.0, 32, 3], [9e9, -9e9, -2], [-8, 0, 9e9]])
     variance = torch.tensor([[2.0, 4.0], [5.0, 1.0], [0.25, 5.0]])
     raw = torch.tensor([[raw_of(math.log(v)) for v in row] for row in variance])
     found = loss(predicted, teacher, raw, [[True, True], [False, True], [True, False]])
@@ -41,8 +43,8 @@ def test_the_best_variance_is_the_mean_square_per_axis() -> None:
     rng = torch.Generator().manual_seed(0)
     spread = torch.tensor([6.0, 6.0, 0.4])
     error = torch.randn(4000, 3, generator=rng) * spread
-    expected = (error[:, :2] / 32).square().mean(), error[:, 2].square().mean()
-    grid = torch.linspace(-7, 3, 2001)
+    expected = (error[:, :2] / 16).square().mean(), error[:, 2].square().mean()
+    grid = torch.linspace(-4, 1, 2001)
     for part, name in enumerate(("image", "depth")):
         values = []
         for s in grid.tolist():
@@ -61,11 +63,9 @@ def test_the_gradient_reaches_the_estimate_and_the_variance_of_valid_points() ->
     moved, unsure = predicted.grad, raw.grad
     assert moved is not None and unsure is not None
     # exp(-0) e / unit, and the unit again for a gradient per pixel.
-    torch.testing.assert_close(
-        moved, torch.tensor([[1 / 1024, 2 / 1024, 0], [0, 0, 6]])
-    )
-    # (2 - |e|^2) / 2 on the image and (1 - e^2) / 2 in depth, where the slope is 1.
-    expected = torch.tensor([[1 - 5 / 2048, 0], [0, (1 - 36) / 2]])
+    torch.testing.assert_close(moved, torch.tensor([[1 / 256, 2 / 256, 0], [0, 0, 6]]))
+    # (2 - |e|^2) / 2 on the image and (1 - e^2) / 2 in depth, times the slope of s at 0.
+    expected = torch.tensor([[1 - 5 / 512, 0], [0, (1 - 36) / 2]]) * MOST / 2
     torch.testing.assert_close(unsure, expected)
 
 
@@ -83,7 +83,7 @@ def test_no_valid_point_is_zero_and_says_so() -> None:
     assert [int(n) for n in found.counts] == [0, 2]
 
 
-@pytest.mark.parametrize("said", [-1e4, -8.0, 0.0, 8.0, 1e4])
+@pytest.mark.parametrize("said", [-1e4, 0.0, 1e4])
 def test_wide_misses_stay_finite(said: float) -> None:
     predicted = torch.tensor([[3e4, -3e4, 1e3]], requires_grad=True)
     raw = torch.full((1, 2), said, requires_grad=True)
@@ -93,14 +93,30 @@ def test_wide_misses_stay_finite(said: float) -> None:
         assert value is not None and value.isfinite().all()
 
 
-def test_the_log_variance_stays_between_its_limits_and_in_order() -> None:
-    raw = torch.linspace(-30, 30, 601)
-    s = bounded(raw, (-6.0, 2.0))
-    assert s.min() > -6 - 1e-5 and s.max() < 2 + 1e-5
-    assert (s.diff() >= 0).all()
-    # Nothing changes at the middle, and there the slope is 1.
-    near = bounded(torch.tensor([-2.01, -2.0, -1.99]), (-6.0, 2.0))
-    torch.testing.assert_close(near, torch.tensor([-2.01, -2.0, -1.99]))
+def test_the_log_variance_has_the_limits_and_the_slope_of_the_issue() -> None:
+    raw = torch.tensor([-1e4, 0.0, 1e4], requires_grad=True)
+    torch.testing.assert_close(
+        bounded(raw, LIMITS).exp(), torch.tensor([1 / 64, 1.0, 64.0])
+    )
+    near = torch.zeros(1, requires_grad=True)
+    bounded(near, LIMITS).sum().backward()
+    assert near.grad is not None and near.grad.item() == pytest.approx(2.0794, abs=1e-4)
+    # log(64) tanh(a / 2), between the limits and in order.
+    a = torch.linspace(-12, 12, 241)
+    s = bounded(a, LIMITS)
+    torch.testing.assert_close(s, 4.158883 * torch.tanh(a / 2))
+    assert (s.diff() > 0).all()
+
+
+@pytest.mark.parametrize(("said", "pull"), [(-1e4, 64.0), (0.0, 1.0), (1e4, 1 / 64)])
+def test_an_error_pulls_by_the_inverse_variance_and_is_not_cut_off(
+    said: float, pull: float
+) -> None:
+    # 100 patches and 30 m off: far more than the largest deviation of 8 patches and 8 m.
+    predicted = torch.tensor([[1600.0, 0, 30]], requires_grad=True)
+    loss(predicted, torch.zeros(1, 3), torch.full((1, 2), said), True).total.backward()
+    expected = torch.tensor([[100 * pull / 16, 0, 30 * pull]])
+    torch.testing.assert_close(predicted.grad, expected)
 
 
 def test_half_precision_is_computed_in_full() -> None:
@@ -120,7 +136,7 @@ def test_half_precision_is_computed_in_full() -> None:
         (dict(log_var=torch.zeros(4, 3)), "log variances"),
         (dict(teacher=torch.zeros(1, 3)), "points"),
         (dict(metres=0.0), "units"),
-        (dict(limits=(8.0, -8.0)), "limits"),
+        (dict(limits=(4.0, -4.0)), "limits"),
     ],
 )
 def test_other_shapes_and_settings_stop(change: dict[str, Any], message: str) -> None:
@@ -129,7 +145,7 @@ def test_other_shapes_and_settings_stop(change: dict[str, Any], message: str) ->
         teacher=torch.zeros(4, 3),
         log_var=torch.zeros(4, 2),
         valid=torch.ones(4, 2, dtype=torch.bool),
-        pixels=32.0,
+        pixels=16.0,
         metres=1.0,
         limits=LIMITS,
     )
