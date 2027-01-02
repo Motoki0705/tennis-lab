@@ -317,6 +317,7 @@ def rally(
     seen: bool = True,
     off: float = 0.0,
     jump: float = 0.0,
+    serve: bool = False,
 ) -> ReachTargets:
     """A shot of slot 0 between the frames 15 and 16 of 30. The ball passes 0.6 m away."""
     frames = 30
@@ -347,7 +348,7 @@ def rally(
     known = Known(
         (Contact("e1", 0, shot, who, hand),),
         (every, every, every),
-        np.array([[0.0, shot], [shot, 1.0]]),
+        np.array([[shot, 1.0]]) if serve else np.array([[0.0, shot], [shot, 1.0]]),
         wrong,
         estimated,
     )
@@ -380,6 +381,16 @@ def test_the_distance_of_a_measured_shot_is_a_target() -> None:
 def test_a_doubtful_distance_leaves_the_band(changed: dict[str, Any]) -> None:
     found = rally(**changed)
     assert found.measured.tolist() == [False] and found.left_out == 0
+
+
+@pytest.mark.parametrize("changed", [{}, dict(seen=False), dict(off=0.15)])
+def test_a_serve_has_one_flight_and_is_measured_by_its_wrist(
+    changed: dict[str, Any],
+) -> None:
+    """The ball before it jumps, and does not matter."""
+    found = rally(serve=True, jump=0.3, **changed)
+    assert found.measured.tolist() == [not changed] and found.left_out == 0
+    assert found.distance.item() == pytest.approx(0.9, abs=0.03)
 
 
 @pytest.mark.parametrize("changed", [dict(hand=(True, True)), dict(who=(0, 1))])

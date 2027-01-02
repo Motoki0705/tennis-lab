@@ -25,6 +25,7 @@ from src.tasks.mono_scene_fm.rollout.foot_teacher import (
     FootTable,
     Found,
     Mask,
+    Rules,
     Tracks,
     Vector,
     as_seen,
@@ -60,9 +61,12 @@ def moving(speed: float, first: int, last: int) -> Vector:
 
 
 def states(
-    left: Vector, other: Vector | None = None, known: tuple[Mask, Mask] = ALL
+    left: Vector,
+    other: Vector | None = None,
+    known: tuple[Mask, Mask] = ALL,
+    rules: Rules = CANDIDATE,
 ) -> tuple[Found, list[int]]:
-    found = foot_states(left, left if other is None else other, *known, CANDIDATE)
+    found = foot_states(left, left if other is None else other, *known, rules)
     return found, found.states[:, 0].tolist()
 
 
@@ -79,6 +83,14 @@ def test_a_foot_that_stands_lifts_off_and_slides() -> None:
     assert left[61:80] == [STILL] * 19 and left[82:99] == [SLIDING] * 17
     assert found.still[10, 0].all() and not found.still[50].any(-1)[0]
     assert found.states[1:-1, 1].tolist() == [STILL] * (T - 2)
+
+
+def test_without_sliding_such_a_foot_is_not_known() -> None:
+    feet = soles()
+    feet[:, 0, :, 0] += moving(2.0, 30, 60)[:, None]
+    found, left = states(feet, rules=CANDIDATE.model_copy(update=dict(slide=None)))
+    assert left[32:59] == [UNKNOWN] * 27 and reason(found, 45) == BETWEEN
+    assert left[1:30] == [STILL] * 29 and left[61:-1] == [STILL] * (T - 62)
 
 
 def test_a_pivot_stands_on_its_toes_alone() -> None:
