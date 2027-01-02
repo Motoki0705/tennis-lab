@@ -180,9 +180,14 @@ def test_the_line_follows_the_visible_edge(
 
 
 def test_of_two_lines_at_a_pixel_the_more_probable_one_is_seen() -> None:
-    _, found = lined([0.3, 0.7], "outside")
     # Around 2 alone, around 1 alone, and below both bodies, where the lines meet.
-    assert [int(found[v, u, 0]) for v, u in ((0, 6), (7, 1), (6, 4))] == [179, 77, 179]
+    places = (0, 6), (7, 1), (6, 4)
+    for hitter, expected in (
+        ([0.3, 0.7], [179, 77, 179]),
+        ([0.7, 0.3], [77, 179, 179]),
+    ):
+        _, found = lined(hitter, "outside")
+        assert [int(found[v, u, 0]) for v, u in places] == expected
 
 
 def test_scores_become_probabilities_without_a_gradient() -> None:

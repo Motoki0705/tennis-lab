@@ -174,10 +174,10 @@ def test_marks_belong_to_their_time_and_player_and_leave_the_ball(
     redraw: Redraw,
 ) -> None:
     """The ball is at (380, 220). In the third frame the second player stands behind it,
-    in the columns 370 to 401: 0.4 m wide at 9 m, and 0.07 m to the right."""
+    in the columns 379 to 409: 0.4 m wide at 9 m, and 0.18 m to the right."""
     now, frames = scene(3), noise(3)
     pelvis = now.pelvis.clone()
-    pelvis[2, 1, 0] = 0.07
+    pelvis[2, 1, 0] = 0.18
     now = replace(now, pelvis=pelvis)
     said = marks([[0, 0, 0], [0, 1, 0], [1, 0, 0]], [[0, 0], [0, 0], [0, 1]])
     plain = redraw.draw(now, CAMERA, frames, SINGLES)
@@ -193,7 +193,7 @@ def test_marks_belong_to_their_time_and_player_and_leave_the_ball(
     assert changed[2, 203, 380] and not changed[2, distance <= 8].any()
     line = changed[2] & (distance > LOOK.reach[1])
     columns = line.nonzero()[:, 1]
-    assert columns.min() == 368 and columns.max() == 403
+    assert columns.min() == 377 and columns.max() == 411
     assert (drawn[2][line].int() - plain[2][line].int() >= 0).all()
     # Time by time it is the same.
     redraw.batch = 1
@@ -204,8 +204,9 @@ def test_no_marks_around_a_ball_behind_the_camera_or_beyond_the_border(
     redraw: Redraw,
 ) -> None:
     now, frames = scene(2), noise(2)
-    # Behind the camera, and at the column -10: half of the marks is beyond the border.
-    ball = torch.tensor([[0.0, 0, -9], [-390 * 9 / 700, 0, 9]])
+    # Behind the camera, where K alone would give the pixel (370, 215). And at the column
+    # -10: half of the marks is beyond the border.
+    ball = torch.tensor([[0.8, 0.5, -0.5], [-390 * 9 / 700, 0, 9]])
     now = replace(now, ball=ball)
     said = marks([[1, 1, 1]] * 2, [[0, 0]] * 2)
     plain = redraw.draw(now, CAMERA, frames, SINGLES)
