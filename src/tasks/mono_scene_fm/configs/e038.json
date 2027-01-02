@@ -52,7 +52,7 @@
   "static_weight": 0.1,
   "projection_weight": 0.5,
   "fk_weight": 40.0,
-  "nll_weight": 0.01,
+  "nll_weight": 0.0026,
   "nll_pixels": 16.0,
   "nll_metres": 1.0,
   "largest_variance": 64.0,
@@ -96,7 +96,7 @@
   },
   "feet": {
     "table_sha256": "5ca5f26e94c19c530634f16cec1aa2e757aa9220e18463184554348496e304f2",
-    "state_weight": 0.01
+    "state_weight": 0.03
   },
   "players": {
     "pelvis_scale": 0.5,
@@ -110,11 +110,11 @@
     "reach_wrist_gap": 0.15
   },
   "player_weights": {
-    "pelvis": 0.01,
-    "turn": 0.01,
-    "turn_change": 0.01,
-    "floor": 0.01,
-    "slide": 0.01
+    "pelvis": 0.001,
+    "turn": 1.0,
+    "turn_change": 0.4,
+    "floor": 0.05,
+    "slide": 0.0002
   },
   "learning_rate": 0.0002,
   "weight_decay": 0.05,
