@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, NamedTuple
 
 import torch
 from torch import Tensor
@@ -16,6 +16,7 @@ from ..generate_dataset.inputs import IMAGE_SIZE
 from ..models.state import Scene
 from ..models.transformer import PlayerSlots
 from .body import Bodies
+from .marks import LOOK, Look, Marks, draw_contacts, draw_hitter
 from .raster import NEAR, Camera, Rasterizer, inside
 
 # By slot, so an empty slot does not change the colour of the others. Near players are
@@ -99,28 +100,42 @@ def mix(frames: Tensor, owner: Tensor, slots: PlayerSlots) -> Tensor:
     return torch.where(owner[..., None] > 0, mixed, frames.int()).to(torch.uint8)
 
 
-def ring(frames: Tensor, ball: Tensor, camera: Camera) -> Tensor:
-    """An opaque ring in front of everything. The pixels of the ball itself stay.
+class Around(NamedTuple):
+    """The way from the ball to every pixel. A ball nearer than ``NEAR``, or behind the
+    camera, is not in front: then nothing is drawn around it."""
 
-    A ball nearer than ``NEAR``, or behind the camera, has none. Of a ball beside the
-    image, the part of the ring inside it is drawn.
-    """
+    x: Tensor  # T,1,W
+    y: Tensor  # T,H,1
+    front: Tensor  # T
+
+
+def around(ball: Tensor, camera: Camera) -> Around:
     view = camera.view(ball)
     front = view[:, 2] >= NEAR
     centre = (view @ camera.K.T)[:, :2] / torch.where(front, view[:, 2], 1.0)[:, None]
     width, height = IMAGE_SIZE
     x = torch.arange(width, device=ball.device) - centre[:, :1]
     y = torch.arange(height, device=ball.device) - centre[:, 1:]
-    square = x[:, None, :].square() + y[:, :, None].square()
+    return Around(x[:, None, :], y[:, :, None], front)
+
+
+def ring(frames: Tensor, ball: Tensor, camera: Camera) -> Tensor:
+    """An opaque ring in front of everything. The pixels of the ball itself stay.
+
+    Of a ball beside the image, the part of the ring inside it is drawn.
+    """
+    x, y, front = around(ball, camera)
+    square = x.square() + y.square()
     on = (square >= RING[0] ** 2) & (square <= RING[1] ** 2) & front[:, None, None]
     return torch.where(on[..., None], frames.new_tensor(MAGENTA), frames)
 
 
 class Redraw:
-    """``Redraw(scene, camera, frames, slots)``: the features of the drawn video.
+    """``Redraw(scene, camera, frames, slots, marks)``: the features of the drawn video.
 
     ``frames`` are the untouched video and stay as they are. Windows, preparation and
-    precision are those of the stored features. Nothing here has a gradient.
+    precision are those of the stored features. Nothing here has a gradient. Without
+    ``marks`` the players and the ball are drawn alone, as for the conditions of E035.
     """
 
     def __init__(
@@ -131,18 +146,27 @@ class Redraw:
         rasterizer: Rasterizer,
         *,
         batch: int = 64,
+        look: Look = LOOK,
     ):
         if any(p.requires_grad for p in encoder.parameters()) or encoder.training:
             raise ValueError("Expected a frozen encoder")
         self.config, self.encoder = config, encoder
         self.bodies, self.rasterizer = bodies, rasterizer
         self.batch = batch  # frames that are drawn at a time
+        self.look = look
 
     def draw(
-        self, scene: DrawnScene, camera: Camera, frames: Tensor, slots: PlayerSlots
+        self,
+        scene: DrawnScene,
+        camera: Camera,
+        frames: Tensor,
+        slots: PlayerSlots,
+        marks: Marks | None = None,
     ) -> Tensor:
         """[T,448,768,3] uint8."""
         scene.check(frames, slots)
+        if marks is not None:
+            marks.check(scene.ball, sum(slots))
         parts = []
         with torch.no_grad(), torch.autocast(frames.device.type, enabled=False):
             for start in range(0, len(frames), self.batch):
@@ -152,10 +176,31 @@ class Redraw:
                     self.bodies(now.pelvis, now.rotation, now.betas, now.scale)
                 )
                 owner = self.rasterizer(view, inside(view), camera)
-                parts.append(
-                    ring(mix(frames[start:end], owner, slots), now.ball, camera)
-                )
+                picture = mix(frames[start:end], owner, slots)
+                if marks is not None:
+                    said = marks.part(start, end)
+                    picture = self.mark(picture, owner, now, said, camera, slots)
+                parts.append(ring(picture, now.ball, camera))
         return torch.cat(parts)
+
+    def mark(
+        self,
+        picture: Tensor,
+        owner: Tensor,
+        scene: DrawnScene,
+        marks: Marks,
+        camera: Camera,
+        slots: PlayerSlots,
+    ) -> Tensor:
+        """Neither the ball nor its ring: there the picture is as without the marks."""
+        x, y, front = around(scene.ball, camera)
+        free = ~front[:, None, None] | (x.square() + y.square() > RING[1] ** 2)
+        depth = camera.view(scene.pelvis)[..., 2]
+        colours = [c for c, there in zip(COLOURS, slots, strict=True) if there]
+        picture = draw_hitter(
+            picture, owner, depth, marks.hitter, free, colours, self.look
+        )
+        return draw_contacts(picture, x, y, front, marks.event, self.look)
 
     def encode(self, frames: Tensor) -> Tensor:
         """BF16 [ceil(T/2),28,48,768] on the device of ``frames``."""
@@ -175,6 +220,11 @@ class Redraw:
         return grid
 
     def __call__(
-        self, scene: DrawnScene, camera: Camera, frames: Tensor, slots: PlayerSlots
+        self,
+        scene: DrawnScene,
+        camera: Camera,
+        frames: Tensor,
+        slots: PlayerSlots,
+        marks: Marks | None = None,
     ) -> Tensor:
-        return self.encode(self.draw(scene, camera, frames, slots))
+        return self.encode(self.draw(scene, camera, frames, slots, marks))

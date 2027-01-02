@@ -1,6 +1,7 @@
 """Pixels, colours and refusals of the drawing. The GPU job runs the same known squares."""
 
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -9,6 +10,7 @@ from torch import Tensor
 
 from src.tasks.mono_scene_fm.features import encoders
 from src.tasks.mono_scene_fm.features.backbones import backbone
+from src.tasks.mono_scene_fm.redraw.marks import LOOK, Marks
 from src.tasks.mono_scene_fm.redraw.raster import (
     Camera,
     TorchRasterizer,
@@ -144,6 +146,89 @@ def test_one_call_draws_from_the_clean_video_and_keeps_the_windows(
     # Players at columns 292 and 457, 81 and 72 rows tall, and the ring at (380, 220).
     assert changed[13, [18, 28, 23]].all()
     assert not changed[:8].any() and not changed[20:].any()
+
+
+def noise(times: int) -> Tensor:
+    rng = torch.Generator().manual_seed(0)
+    shape = times, 448, 768, 3
+    return torch.randint(0, 256, shape, dtype=torch.uint8, generator=rng)
+
+
+def marks(event: list[list[float]], hitter: list[list[float]]) -> Marks:
+    return Marks(torch.tensor(event), torch.tensor(hitter))
+
+
+def test_without_marks_the_drawing_is_that_of_the_players_and_the_ring(
+    redraw: Redraw,
+) -> None:
+    now, frames = scene(2), noise(2)
+    view = CAMERA.view(redraw.bodies(now.pelvis, now.rotation, now.betas, now.scale))
+    owner = redraw.rasterizer(view, inside(view), CAMERA)
+    before = ring(mix(frames, owner, SINGLES), now.ball, CAMERA)
+    assert torch.equal(redraw.draw(now, CAMERA, frames, SINGLES), before)
+    nothing = marks([[0, 0, 0]] * 2, [[0, 0]] * 2)
+    assert torch.equal(redraw.draw(now, CAMERA, frames, SINGLES, nothing), before)
+
+
+def test_marks_belong_to_their_time_and_player_and_leave_the_ball(
+    redraw: Redraw,
+) -> None:
+    """The ball is at (380, 220). In the third frame the second player stands behind it,
+    in the columns 379 to 409: 0.4 m wide at 9 m, and 0.18 m to the right."""
+    now, frames = scene(3), noise(3)
+    pelvis = now.pelvis.clone()
+    pelvis[2, 1, 0] = 0.18
+    now = replace(now, pelvis=pelvis)
+    said = marks([[0, 0, 0], [0, 1, 0], [1, 0, 0]], [[0, 0], [0, 0], [0, 1]])
+    plain = redraw.draw(now, CAMERA, frames, SINGLES)
+    drawn = redraw.draw(now, CAMERA, frames, SINGLES, said)
+    changed = (drawn != plain).any(-1)
+    v, u = torch.meshgrid(torch.arange(448), torch.arange(768), indexing="ij")
+    distance = torch.hypot(u - 380.0, v - 220.0)
+    assert not changed[0].any()
+    # The bounce is below the ball, with nothing around a player.
+    assert changed[1, 237, 380] and not changed[1, distance > LOOK.reach[1]].any()
+    assert not changed[1, :220].any()
+    # The line of the second player crosses the ring, and both stay as they were.
+    assert changed[2, 203, 380] and not changed[2, distance <= 8].any()
+    line = changed[2] & (distance > LOOK.reach[1])
+    columns = line.nonzero()[:, 1]
+    assert columns.min() == 377 and columns.max() == 411
+    assert (drawn[2][line].int() - plain[2][line].int() >= 0).all()
+    # Time by time it is the same.
+    redraw.batch = 1
+    assert torch.equal(redraw.draw(now, CAMERA, frames, SINGLES, said), drawn)
+
+
+def test_no_marks_around_a_ball_behind_the_camera_or_beyond_the_border(
+    redraw: Redraw,
+) -> None:
+    now, frames = scene(2), noise(2)
+    # Behind the camera, where K alone would give the pixel (370, 215). And at the column
+    # -10: half of the marks is beyond the border.
+    ball = torch.tensor([[0.8, 0.5, -0.5], [-390 * 9 / 700, 0, 9]])
+    now = replace(now, ball=ball)
+    said = marks([[1, 1, 1]] * 2, [[0, 0]] * 2)
+    plain = redraw.draw(now, CAMERA, frames, SINGLES)
+    changed = (redraw.draw(now, CAMERA, frames, SINGLES, said) != plain).any(-1)
+    assert not changed[0].any()
+    assert changed[1, 220, 1:14].all() and not changed[1, :, 15:].any()
+
+
+def test_the_encoder_reads_the_marks(redraw: Redraw) -> None:
+    frames = torch.zeros(8, 448, 768, 3, dtype=torch.uint8)
+    said = marks([[0, 0, 1]] * 8, [[0, 0]] * 8)
+    plain = redraw(scene(8), CAMERA, frames, SINGLES)
+    changed = (redraw(scene(8), CAMERA, frames, SINGLES, said) != plain).any(-1)
+    # The ball is in row 13 and column 23, and the net has its marks on both sides.
+    assert changed[:, 13, 22].all() and changed[:, 13, 24].all()
+    assert not changed[:, :12].any() and not changed[:, :, 26:].any()
+
+
+def test_marks_of_other_players_stop(redraw: Redraw) -> None:
+    said = marks([[0.5, 0, 0]] * 2, [[0.5, 0, 0, 0]] * 2)
+    with pytest.raises(ValueError, match=r"\[2,2\]"):
+        redraw(scene(2), CAMERA, noise(2), SINGLES, said)
 
 
 @pytest.mark.parametrize(
