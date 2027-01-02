@@ -149,8 +149,8 @@ def test_the_pilot_gives_the_weights_and_keeps_its_own_to_itself(server, monkeyp
     assert report["source_run"] == RUN
     measured = [(m["look"], m["step"]) for m in report["measured"]]
     assert measured == [
-        *(("settled", 5), ("settled", 10)),
         *(("run", 20), ("settled", 20), ("basic", 20), ("drawn", 20)),
+        *(("settled", 5), ("settled", 10)),
     ]
     for look, step in measured:
         rows = lines(output / f"gradients/{look}-{step}.jsonl")

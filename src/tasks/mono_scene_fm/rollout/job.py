@@ -57,7 +57,7 @@ from .weights import by_loss, settings, weights
 # The directories among the outputs.
 TIMING, GRADIENTS = "timing", "gradients"
 # For the times and for the gradients. A stuck GPU never ends.
-MINUTES, MINUTES_OF_GRADIENTS = 40.0, 150.0
+MINUTES, MINUTES_OF_GRADIENTS = 40.0, 240.0
 VIEWS = 60  # of the measurement, of all matches alike
 
 
@@ -157,15 +157,16 @@ def with_frames(
 
 def gradients(output: Path, run: str) -> None:
     """Of the pilot ``run``, and of views of the training alone. Its last weights give the
-    weights of the losses. Those on the way only tell whether the ratios have settled."""
+    weights of the losses, and do so first. Those on the way only tell whether the ratios
+    have settled."""
     from ..scripts.flow import gpu_device, run_directory
 
     start, device = time.monotonic(), gpu_device()
     its = opened(Study(PILOT), device)
     cfg, place = its.cfg, output / GRADIENTS
     steps = cfg.total // 4, cfg.total // 2, cfg.total
-    files = [kept_file(run_directory().parent / run, step) for step in steps]
-    if absent := [path.name for path in files if not path.is_file()]:
+    files = {step: kept_file(run_directory().parent / run, step) for step in steps}
+    if absent := [path.name for path in files.values() if not path.is_file()]:
         raise FileNotFoundError(f"{run} has not kept {', '.join(absent)}")
     every = its.data.original_rows()[0]
     rows = choose(every, VIEWS, max(row["frames"] for row in every))
@@ -183,9 +184,9 @@ def gradients(output: Path, run: str) -> None:
     )
     found: dict[tuple[str, int], list[Row]] = {}
     with sdpa_kernel(job.BACKENDS):
-        for step, path in zip(steps, files, strict=True):
+        for step in (cfg.total, *steps[:-1]):
             network, stats, about = from_checkpoint(
-                path, cfg, its.identity, device, step
+                files[step], cfg, its.identity, device, step
             )
             for name, look in LOOKS.items():
                 if look.last and step != cfg.total:
@@ -217,14 +218,18 @@ def gradients(output: Path, run: str) -> None:
                     )
                 )
                 print(f"{name} {step}: {time.monotonic() - start:.0f} s", flush=True)
+                if (name, step) == (RUN, cfg.total):
+                    loaded = (e.loaded() for e in views)
+                    fresh = at_the_start(
+                        cfg, its.parts.fk, stats, loaded, its.tables, device
+                    )
+                    chosen = weights(found[name, step], fresh)
+                    named = dict(weights=chosen, settings=settings(chosen))
+                    report |= dict(at_the_start=fresh, **named)
+                    print(json.dumps(named, indent=1), flush=True)
                 save_json_atomic(report, place / "gradients.json")
-        loaded = (e.loaded() for e in views)
-        fresh = at_the_start(cfg, its.parts.fk, stats, loaded, its.tables, device)
-    chosen = weights(found[RUN, cfg.total], fresh)
-    report |= dict(at_the_start=fresh, weights=chosen, settings=settings(chosen))
     report["seconds"] = time.monotonic() - start
     save_json_atomic(report, place / "gradients.json")
-    print(json.dumps({k: report[k] for k in ("weights", "settings")}, indent=1))
 
 
 def measured(output: Path, run: str) -> None:
