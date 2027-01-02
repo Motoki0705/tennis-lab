@@ -35,7 +35,12 @@ TRIAL_RAM = 27 * GB + 300_000_000
 # Every kind of draw comes within a few updates, and the drawings before and after the
 # checkpoint that a restart is tried from.
 SHORT: Row = dict(rollout_rise=(4, 8), visual_after=10)
-KEPT = "kept"  # beside the outputs of a run
+KEPT = "kept"  # the directory beside the outputs of a run
+
+
+def kept_file(run: Path, step: int) -> Path:
+    """Of the pilot in the directory ``run``, after so many updates."""
+    return run / KEPT / f"step-{step}.ckpt"
 
 
 def trial() -> Config:
@@ -59,10 +64,11 @@ class Keeping(Saver):
 
     def _write(self, states: Sequence[Row], *, last: bool) -> list[Path]:
         written: list[Path] = super()._write(states, last=last)
-        kept = self.store.local_root.parent / KEPT
-        kept.mkdir(exist_ok=True)
         (state,) = states
-        os.link(written[0], kept / f"step-{state['step']}.ckpt")
+        kept = kept_file(self.store.local_root.parent, state["step"])
+        kept.parent.mkdir(exist_ok=True)
+        kept.unlink(missing_ok=True)  # a restart may make an update once more
+        os.link(written[0], kept)
         return written
 
 
@@ -76,7 +82,8 @@ class Study(study.Study):
             raise ValueError(f"Expected a training of {NAME}, not {name}")
         super().__init__(name)
         if name == PILOT:
-            self.saving = Keeping
+            (cfg,) = self.cfgs()
+            self.saving, self.kept = Keeping, cfg.total // cfg.checkpoint_every
 
     def scopes(self) -> list[Scope[Config]]:
         if self.name == TRIAL:

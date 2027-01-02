@@ -5,14 +5,20 @@ import math
 import pytest
 import torch
 
+from src.tasks.mono_scene_fm.rollout.calibration import Calibration
+from src.tasks.mono_scene_fm.rollout.config import load
 from src.tasks.mono_scene_fm.rollout.gradients import (
+    LOOKS,
+    at_the_start,
+    chosen,
     measure,
+    nothing_is_drawn,
     percentiles,
     pulls,
     table,
     weight_of,
 )
-from src.tasks.mono_scene_fm.rollout.schedule import draws, rolled
+from src.tasks.mono_scene_fm.rollout.schedule import draws
 from tests.support.tasks.mono_scene_fm.rollout import (
     draw,
     lively,
@@ -170,17 +176,52 @@ def test_the_table_is_by_what_came_before_and_by_step():
     assert percentiles([]) == dict(p50=None, p95=None)
 
 
-def test_every_draw_of_an_update_is_measured_by_itself():
-    network, view = weighted(), example(7)
+@pytest.mark.parametrize("name", ["run", "basic"])
+def test_every_draw_of_a_look_is_measured_by_itself(name):
+    network, view, look = weighted(), example(7), LOOKS[name]
+    cfg, stats = network.cfg, statistics_of(view)
     saved: list[dict] = []
-    arguments = network, Sticks(), statistics_of(view), [view], tables()
-    rng = torch.Generator(CPU).manual_seed(0)
-    found = measure(*arguments, rng, 10, saved.append)
-    cfg = network.cfg
-    expected = draws(cfg, f"gradients:{view.name}", rolled(cfg, 10), 0.0)
+    known = Calibration(cfg.log_variance)
+    arguments = network, Sticks(), stats, [(view, None)], tables(), look
+    found = measure(*arguments, nothing_is_drawn, saved.append, known)
+    expected = draws(cfg, f"gradients:{view.name}", look.rollout * cfg.rollout, 0.0)
     assert [(r["kind"], r["step"]) for r in found] == [
         (d.kind, d.step) for d in expected
     ]
     assert saved == found and {r["name"] for r in found} == {view.name}
-    with pytest.raises(ValueError, match="is drawn"):
-        measure(*arguments, rng, cfg.visual_after + 1)
+    kinds = {r["kind"] for r in found}
+    assert "rollout" in kinds if name == "run" else "rollout" not in kinds
+    balls = {(r["kind"], r["begun"]): r for r in known.report() if r["part"] == "ball"}
+    # Every prediction with a loss counts, a rollout with both of its steps.
+    steps = sum(len(r["steps"]) for r in found)
+    assert balls["depth", "all"]["points"] == 6 * steps
+
+
+def test_the_looks_have_the_mix_of_the_end_of_the_rise():
+    """First steps are 10 of 100 and the rollouts all others, as at update 40,000 of the
+    run. Only the first steps have nothing to draw."""
+    cfg = load()
+    plain, drawn = (
+        [d for i in range(500) for d in chosen(cfg, f"view {i}", LOOKS[name])]
+        for name in ("run", "drawn")
+    )
+    kinds = [d.kind for d in plain]
+    assert kinds.count("basic") == 0
+    assert kinds.count("first") / len(kinds) == pytest.approx(0.1, abs=0.02)
+    assert not any(d.visual for d in plain) and all(d.visual for d in drawn)
+    rollouts = [d.step for d in plain if d.kind == "rollout"]
+    assert [d.step for d in drawn] == rollouts
+    # What the ratios are compared with earlier in the training has some of these draws.
+    assert LOOKS["settled"]._replace(every=1, last=True) == LOOKS["run"]
+
+
+def test_the_losses_at_the_start_are_those_of_the_first_network():
+    cfg, view = tiny(), example(7)
+    arguments = cfg, Sticks(), statistics_of(view)
+    found = at_the_start(*arguments, [view], tables(), CPU)
+    again = at_the_start(*arguments, [view, view], tables(), CPU)
+    assert {"base", "nll", "player_slide", "foot_state"} <= found.keys()
+    assert all(v >= 0 or k == "nll" for k, v in found.items())
+    # The mean over the predictions, however many there are.
+    assert again.keys() == found.keys()
+    assert again["foot_state"] == pytest.approx(found["foot_state"], rel=0.2)

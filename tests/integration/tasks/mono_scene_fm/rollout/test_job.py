@@ -9,10 +9,11 @@ import pytest
 from src.tasks.mono_scene_fm.allmatch import job as check
 from src.tasks.mono_scene_fm.allmatch import placement
 from src.tasks.mono_scene_fm.rollout import job, study, timing
-from src.tasks.mono_scene_fm.rollout.config import NAME, TRIAL
+from src.tasks.mono_scene_fm.rollout.config import NAME, PILOT, TRIAL
 from src.tasks.mono_scene_fm.rollout.feet import POINTS
 from src.tasks.mono_scene_fm.rollout.foot_teacher import VERSION
 from src.tasks.mono_scene_fm.rollout.tables import Tables
+from src.tasks.mono_scene_fm.selfcorrect.run import read as reading
 from src.tasks.mono_scene_fm.training import pinned
 from src.tennis_scene.analytics.ingest.input_files import file_sha256
 from src.utils.io import save_json
@@ -29,6 +30,7 @@ from tests.integration.tasks.mono_scene_fm.selfcorrect.test_job import (
     world,
 )
 from tests.support.tasks.mono_scene_fm.rollout import StickSoles, tiny
+from tests.support.tasks.mono_scene_fm.selfcorrect import CPU
 
 __all__ = ["host", "world"]  # the fixtures
 
@@ -121,3 +123,83 @@ def test_the_check_tries_all_of_it_and_leaves_no_weights(server):
     assert {row["flipped"] for row in trained} == {True, False}
     assert 0 < sum("disk_bytes" in row for row in trained) < len(trained)
     assert not list(output.rglob("*.ckpt"))
+
+
+def test_the_pilot_gives_the_weights_and_keeps_its_own_to_itself(server, monkeypatch):
+    """Its last checkpoint gives the weights of the losses, and two on the way tell whether
+    the ratios have settled. Nothing else can go on with them."""
+    cfg = server.cfg
+    small = dict(updates=20, warmup_updates=2, rollout_rise=(20, 24), visual_after=28)
+    few = dict(checkpoint_every=5, validate_every=10)
+    first = cfg.model_copy(update=small | few | dict(name=PILOT, draws_of=PILOT))
+    monkeypatch.setattr(study, "load", lambda name=NAME: dict(zip(
+        (NAME, PILOT), (cfg, first), strict=True
+    ))[name])
+    monkeypatch.setattr(job, "VIEWS", 2)
+    output = server.begin(RUN, "pilot")
+    summary = read(output / "summary.json")
+    assert summary["experiment"] == PILOT
+    trained = lines(output / "logs/version_0/metrics.jsonl")
+    assert len(trained) == 20
+    assert {d["kind"] for row in trained for d in row["draws"]} == {"first", "basic"}
+
+    report = read(output / "gradients/gradients.json")
+    assert report["source_run"] == RUN
+    measured = [(m["look"], m["step"]) for m in report["measured"]]
+    assert measured == [
+        *(("settled", 5), ("settled", 10)),
+        *(("run", 20), ("settled", 20), ("basic", 20), ("drawn", 20)),
+    ]
+    for look, step in measured:
+        rows = lines(output / f"gradients/{look}-{step}.jsonl")
+        assert len(rows) == next(
+            m["draws"] for m in report["measured"] if (m["look"], m["step"]) == (look, step)
+        )
+    assert {m["averaged_weights"] for m in report["measured"]} == {"ema 0.999"}
+    last = lines(output / "gradients/run-20.jsonl")
+    assert report["settings"].keys() == set(cfg.undecided) or not cfg.undecided
+    assert report["settings"]["nll_weight"] == report["weights"]["nll"]["weight"] > 0
+    assert report["weights"]["nll"]["draws"] == len(last) == 2 * cfg.draws
+    assert {v["name"] for v in report["views"]} == {r["name"] for r in last}
+    learned = {Path(r["file"]).stem for r in server.world.source.rows if r["split"] == "train"}
+    assert {v["name"] for v in report["views"]} <= learned
+    for m in report["measured"]:
+        points = {(r["part"], r["kind"]) for r in m["calibration"]}
+        assert points == {(p, k) for p in ("ball", "joints") for k in ("image", "depth")}
+
+    kept = output.parent / study.KEPT
+    assert {p.name for p in kept.iterdir()} == {
+        f"step-{i}.ckpt" for i in (5, 10, 15, 20)
+    }
+    assert not any("kept" in name for name in server.published)
+    with pytest.raises(ValueError, match="another \\['config'\\]"):
+        reading(kept / "step-20.ckpt", cfg, report["dataset"], CPU)
+
+    # The measurement alone, once more.
+    again = server.begin("20270102T010203Z-ab12", "gradients", RUN)
+    assert read(again / "gradients/gradients.json")["settings"] == report["settings"]
+    with pytest.raises(SystemExit, match="the gradients: exit code 1"):
+        server.begin("20270103T010203Z-ab12", "gradients", "20270102T010203Z-ab12")
+    assert "failed.json" in server.published
+
+
+def test_a_pilot_that_goes_on_has_the_checkpoints_of_its_first_part(
+    tmp_path, monkeypatch
+):
+    """Of a run that has ended after update 5000, for the measurement at its own end."""
+    earlier_one, output = tmp_path / RUN, tmp_path / "20270102T010203Z-ab12/result-files"
+    for directory in (earlier_one / study.KEPT, output):
+        directory.mkdir(parents=True)
+    for step in (2500, 5000):
+        study.kept_file(earlier_one, step).write_text(str(step))
+    asked = []
+    monkeypatch.setenv("TENNIS_MEIJI_IA_OUTPUT_DIR", str(output))
+    monkeypatch.setattr(job.job, "training", lambda *a: asked.append(a[1:3]))
+    monkeypatch.setattr(job, "measured", lambda *a: asked.append(a))
+    job.pilot(output, RUN)
+    (trained, resumed), measured = asked
+    assert (trained.name, resumed) == (PILOT, RUN)
+    assert measured == (output, output.parent.name)
+    assert [
+        study.kept_file(output.parent, step).read_text() for step in (2500, 5000)
+    ] == ["2500", "5000"]

@@ -4,7 +4,8 @@
 # GENERATION, curves NAME RUN_ID, or smoke. See selfcorrect/job.py.
 # E037: fixed RUN_ID NAME... --predictions RUN_ID --estimates RUN_ID, see compression/fixed.py,
 # and short RUN_ID NAME --mb-per-s NUMBER, see compression/short.py.
-# E038: e038 check, or e038 train [--resume RUN_ID], see rollout/job.py.
+# E038: e038 check, e038 pilot|train [--resume RUN_ID], or e038 gradients RUN_ID, see
+# rollout/job.py.
 set -euo pipefail
 umask 077
 : "${LSB_JOBID:?}" "${TENNIS_MEIJI_IA_OUTPUT_DIR:?}"

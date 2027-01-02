@@ -5,53 +5,42 @@ For one draw at a time and every loss by itself, before its weight and after its
     r = |grad L| / |grad L_base|        in all parameters of the layers of the network
 
 with the same draw, steps and shares on both sides. L_base is the velocity, the projection
-and the forward kinematics as they count in the training. The report has r by what a
-prediction has begun with and by its step, and for whole draws. The rule of #5081 §3.4
-makes the weight of the likelihood from the latter, see ``weight_of``. What the other
-weights follow is not decided, so they only get their ratios.
+and the forward kinematics as they count in the training. ``table`` has r by what a
+prediction has begun with and by its step, and ``weights`` makes the weights of the losses
+from r of whole draws. ``job.gradients`` measures the pilot.
 
 A network without any training says little: its heads give their gradients to nothing below
-them. So the measurement needs a checkpoint, and ``--fresh`` is for trying this alone.
-Features are made from the videos once, and stay as BF16. Nothing is drawn, so the draws
-are those of an update before the drawings.
+them.
 """
 
 from __future__ import annotations
 
-import argparse
-import json
 import math
-from collections import defaultdict
-from collections.abc import Iterable, Sequence
-from contextlib import nullcontext
+import time
+from collections import Counter, defaultdict
+from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
-from typing import Any
+from typing import NamedTuple
 
 import numpy as np
 import torch
 from torch import Tensor
-from torch.nn.attention import SDPBackend, sdpa_kernel
 
 from src.tennis_scene.analytics.ingest.input_files import file_sha256
-from src.utils.io import save_json
 
-from ..allmatch.data import AllMatch
-from ..allmatch.inputs import AllMatchInputs, media
-from ..features import encoders
-from ..features.backbones import backbone
 from ..features.inputs import Row
 from ..models.feedback import LimbFK
 from ..models.state import Statistics
-from ..selfcorrect.gradients import choose, encode, grid_file, viewed
-from ..selfcorrect.run import saved_statistics
-from ..selfcorrect.timing import training_views
+from ..selfcorrect.run import averaged
 from ..selfcorrect.weights import NEEDS
-from ..training.data import Example, statistics
-from .config import NAME, Config, PlayerWeights, little, load
+from ..training.data import Example
+from .calibration import Calibration
+from .config import Config, PlayerWeights
 from .network import SceneNetwork
-from .objective import Losses, Scored, losses
-from .schedule import draws, flow_time, role, rolled
-from .tables import Tables, open_files, with_soles
+from .objective import Losses, Redraw, Scored, losses
+from .schedule import Draw, draws, flow_time, role
+from .tables import Tables
+from .terms import View
 
 # Losses that count the flow time, so that they are measured with it.
 TIMED = {"reach", "velocity", "dynamics", "bounce", "contact", "floor"} | {
@@ -210,152 +199,125 @@ def table(rows: Sequence[Row]) -> list[Row]:
     return result
 
 
+class Look(NamedTuple):
+    """Which draws of a view are measured. All looks have the same steps and noise."""
+
+    rollout: float  # how much there is of their share at the end of the run
+    drawn: bool  # only the rollouts, and each of them with its drawing
+    every: int  # of so many views one
+    last: bool  # only with the last weights
+
+
+# The first one has the mix that the run ends its rise with, and gives the weights. The
+# others are for comparison. The layers behind a drawing have not learned anything here.
+RUN = "run"
+LOOKS = {
+    RUN: Look(1.0, False, 1, True),
+    # Has this been the same earlier in the training? With some of the same draws.
+    "settled": Look(1.0, False, 2, False),
+    "basic": Look(0.0, False, 2, True),
+    "drawn": Look(1.0, True, 2, True),
+}
+
+
+def chosen(cfg: Config, name: str, look: Look) -> list[Draw]:
+    share = look.rollout * cfg.rollout
+    found: list[Draw] = draws(cfg, f"gradients:{name}", share, float(look.drawn))
+    return [d for d in found if d.visual] if look.drawn else found
+
+
 def measure(
     network: SceneNetwork,
     fk: LimbFK,
     stats: Statistics,
-    views: Iterable[Example],
+    views: Iterable[tuple[Example, Tensor | None]],
     tables: Tables,
-    rng: torch.Generator,
-    number: int,
-    save: Any = lambda row: None,
+    look: Look,
+    redraw: Redraw,
+    save: Callable[[Row], None],
+    calibration: Calibration,
 ) -> list[Row]:
-    """All draws that an update of this ``number`` could have, each by itself and without
-    dropout. The blocks are computed again for every gradient."""
+    """Every draw by itself and without dropout. ``views`` have the frames of their video
+    if something is drawn. The blocks are computed again for every gradient."""
     cfg = network.cfg
-    if number > cfg.visual_after:
-        raise ValueError("No draw of the measurement is drawn")
+    device = next(network.parameters()).device
+    rng = torch.Generator(device=device).manual_seed(cfg.seed)
     rows = []
-    for example in views:
-        found = draws(cfg, f"gradients:{example.name}", rolled(cfg, number), 0.0)
-        for draw in found:
-            result = losses(
+    for example, frames in views:
+        view = View.of(cfg, fk, tables, example, stats, device)
+        for draw in chosen(cfg, example.name, look):
+            start = time.monotonic()
+            found = losses(
                 network,
                 fk,
                 example,
                 stats,
                 [draw],
                 rng,
-                nothing_is_drawn,
-                None,
+                redraw,
+                frames,
                 tables,
                 key=None,
                 recompute_from=0,
             )
-            row = dict(name=example.name, frames=example.frames) | pulls(
-                network, result
-            )
+            row = dict(name=example.name, frames=example.frames) | pulls(network, found)
+            row["seconds"] = time.monotonic() - start
             rows.append(row)
             save(row)
+            for x in found.scored:
+                calibration.add(view, x)
     return rows
 
 
-def from_checkpoint(
-    path: Path, cfg: Config, device: torch.device
-) -> tuple[SceneNetwork, Statistics, Row]:
-    """The live weights of a run of E038, and what its settings have otherwise."""
-    saved: Row = torch.load(path, map_location="cpu", weights_only=True, mmap=True)
-    if saved["config"]["name"] != NAME:
-        raise ValueError(f"{path}: not a checkpoint of {NAME}")
-    network = SceneNetwork(cfg)
-    network.load_state_dict(saved["model"], strict=True)
-    here = cfg.record()
-    other = {k: v for k, v in saved["config"].items() if here.get(k) != v}
-    about = dict(
-        checkpoint_sha256=file_sha256(path), step=saved["step"], other_settings=other
-    )
-    return network.to(device), saved_statistics(saved).to(device), about
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", type=Path, required=True, help="has teacher/")
-    parser.add_argument("--inputs", type=Path, help="if they are not under ROOT")
-    parser.add_argument("--views", type=int, default=60)
-    parser.add_argument("--frames", type=int, default=320, help="of the longest view")
-    parser.add_argument("--list", action="store_true", help="the videos, and stop")
-    parser.add_argument("--checkpoint", type=Path)
-    parser.add_argument("--fresh", action="store_true", help="only to try this")
-    parser.add_argument("--number", type=int, help="of the update with such draws")
-    parser.add_argument("--events", type=Path, help="the table of the contacts")
-    parser.add_argument("--feet", type=Path, help="the table of the feet")
-    parser.add_argument("--videos", type=Path)
-    parser.add_argument("--encoder", type=Path, help="has encoders/ and encoder-code/")
-    parser.add_argument("--cache", type=Path, help="for the features")
-    parser.add_argument("--ckpt", type=Path, default=Path("ckpt"))
-    parser.add_argument("--output", type=Path)
-    parser.add_argument(
-        "--cpu", action="store_true", help="a little network, to try this"
-    )
-    args = parser.parse_args()
-    source = AllMatchInputs(args.inputs or args.root / "inputs", args.videos)
-    rows = choose(source.rows, args.views, args.frames)
-    if args.list:
-        print("\n".join(media(row) for row in rows))
-        return
-    needed = "events", "feet", "cache", "output"
-    if missing := [name for name in needed if getattr(args, name) is None]:
-        parser.error(f"all but --list need {', '.join(missing)}")
-    if (args.checkpoint is None) != args.fresh:
-        parser.error("either --checkpoint or --fresh")
-    device, cfg = torch.device("cpu"), load()
-    if args.cpu:
-        cfg = little(cfg)
-    else:
-        from ..scripts.flow import gpu_device
-
-        device = gpu_device()
-    number = cfg.visual_after if args.number is None else args.number
-    fk = LimbFK(args.ckpt).to(device)
-    tables = with_soles(open_files(cfg, args.events, args.feet, source.manifest_sha), args.ckpt, fk)
-    tables.require(rows)
-    data = AllMatch(args.root, source)
-    if unread := [row for row in rows if not grid_file(args.cache, row).is_file()]:
-        if args.videos is None or args.encoder is None:
-            parser.error(f"{len(unread)} views need --videos and --encoder")
-        encoder, _ = encoders.load(backbone("vjepab"), args.encoder)
-        encoder = encoder.eval().requires_grad_(False).to(device)
-        encode(unread, data, encoder, args.cache, device)
-        del encoder
-        torch.cuda.empty_cache()
-
+def at_the_start(
+    cfg: Config,
+    fk: LimbFK,
+    stats: Statistics,
+    views: Iterable[Example],
+    tables: Tables,
+    device: torch.device,
+) -> dict[str, float]:
+    """The mean of every loss, with its flow time and before its weight, of the network
+    that the run begins with, over the draws that it begins with."""
     torch.manual_seed(cfg.seed)
-    about: Row = dict(fresh=True)
-    if args.fresh:
-        network = SceneNetwork(cfg).to(device)
-        stats = statistics(training_views(args.root)).to(device)
-    else:
-        network, stats, about = from_checkpoint(args.checkpoint, cfg, device)
-    args.output.mkdir(parents=True)
+    network = SceneNetwork(cfg).to(device)
+    rng = torch.Generator(device=device).manual_seed(cfg.seed)
+    total: Counter[str] = Counter()
+    number = 0
+    for example in views:
+        plan = chosen(cfg, example.name, LOOKS["basic"])
+        with torch.no_grad():
+            found = losses(
+                network,
+                fk,
+                example,
+                stats,
+                plan,
+                rng,
+                nothing_is_drawn,
+                None,
+                tables,
+                key=None,
+            )
+        number += len(found.scored)
+        for x in found.scored:
+            its = losses_of(cfg, x, found.counts) | dict(base=base_of(cfg, x.terms))
+            total.update({k: float(v) for k, v in its.items()})
+    return {k: v / number for k, v in total.items()}
 
-    def save(row: Row) -> None:
-        line = json.dumps(row, allow_nan=False)
-        with (args.output / "rows.jsonl").open("a") as f:
-            print(line, file=f)
 
-    fast = [SDPBackend.FLASH_ATTENTION, SDPBackend.EFFICIENT_ATTENTION]
-    with nullcontext() if args.cpu else sdpa_kernel(fast):
-        found = measure(
-            network,
-            fk,
-            stats,
-            (x.example for x in viewed(rows, data, tables.contacts, args.cache)),
-            tables,
-            torch.Generator(device=device).manual_seed(cfg.seed),
-            number,
-            save,
-        )
-    report = about | dict(
-        config=cfg.record(),
-        feet_sha256=tables.feet.sha256,
-        draws_of_update=number,
-        likelihood=weight_of(found),
-        table=table(found),
-        peak_allocated=None if args.cpu else torch.cuda.max_memory_allocated(device),
+def from_checkpoint(
+    path: Path, cfg: Config, identity: Row, device: torch.device, step: int
+) -> tuple[SceneNetwork, Statistics, Row]:
+    """The averaged weights of a training with these settings and data."""
+    decay = cfg.scored_ema
+    network, stats, saved = averaged(
+        SceneNetwork(cfg), path, cfg, identity, device, decay, step
     )
-    save_json(report, args.output / "gradients.json")
-    print(json.dumps(report["likelihood"], indent=1))
-
-
-if __name__ == "__main__":
-    main()
+    about = dict(
+        step=step,
+        averaged_weights=f"ema {decay}",
+        checkpoint_sha256=file_sha256(path),
+        training_commit=saved["commit"],
+    )
+    return network.requires_grad_(True), stats, about

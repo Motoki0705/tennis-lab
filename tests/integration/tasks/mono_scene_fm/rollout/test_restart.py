@@ -5,7 +5,6 @@ from pathlib import Path
 import pytest
 import torch
 
-from src.tasks.mono_scene_fm.rollout.config import load
 from src.tasks.mono_scene_fm.rollout.gradients import from_checkpoint
 from src.tasks.mono_scene_fm.training.saving import LOG
 from src.utils.io import read_jsonl
@@ -61,18 +60,19 @@ def test_a_restart_ends_bit_for_bit_like_a_run_without_a_stop(whole, tmp_path):
         assert torch.equal(value, b["model"][name]), name
 
 
-def test_the_gradients_are_measured_with_the_weights_of_a_run(whole, tmp_path):
+def test_the_gradients_are_measured_with_the_averaged_weights(whole):
     cfg, root = whole
     path = checkpoint(root, STOP)
-    changed = cfg.model_copy(update=dict(nll_weight=5.0))
-    network, _, about = from_checkpoint(path, changed, CPU)
     saved = torch.load(path, map_location="cpu", weights_only=True)
-    assert all(
-        torch.equal(v, saved["model"][k]) for k, v in network.state_dict().items()
-    )
+    data = saved["dataset"]
+    network, _, about = from_checkpoint(path, cfg, data, CPU, STOP)
+    averages = saved["averages"][str(cfg.scored_ema)]
+    for name, value in network.state_dict().items():
+        assert torch.equal(value, averages[name]), name
+    assert all(p.requires_grad for p in network.parameters())
     assert about["step"] == STOP
-    assert about["other_settings"] == dict(nll_weight=load().nll_weight)
-    other = tmp_path / "other.ckpt"
-    torch.save(saved | dict(config=saved["config"] | dict(name="e036-e")), other)
-    with pytest.raises(ValueError, match="not a checkpoint of e038-rollout"):
-        from_checkpoint(other, cfg, CPU)
+    with pytest.raises(ValueError, match="Update 15, not 20"):
+        from_checkpoint(path, cfg, data, CPU, UPDATES)
+    other = cfg.model_copy(update=dict(nll_weight=5.0))
+    with pytest.raises(ValueError, match="another \\['config'\\]"):
+        from_checkpoint(path, other, data, CPU, STOP)

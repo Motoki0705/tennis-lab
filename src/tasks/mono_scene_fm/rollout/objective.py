@@ -208,6 +208,9 @@ class Scored(NamedTuple):
     step: int
     weight: float  # within its draw
     terms: dict[str, Tensor]
+    # What it has found, as the network has it and without a gradient.
+    end: Scene
+    spread: Tensor  # F,J,2
 
 
 class Losses(NamedTuple):
@@ -310,8 +313,10 @@ def losses(
         )
         velocity = row_of(found.velocity, k), row_of(corrected, 0)
         said = Said(row_of(found.events, k), found.spread[k], found.feet[k])
-        terms = view.terms(velocity, row_of(clean, k), said, time)
-        return Scored(draws[i], every[number], 1 / len(every), terms)
+        end = row_of(clean, k)
+        terms = view.terms(velocity, end, said, time)
+        seen = Scene(*(x.detach() for x in end)), said.spread.detach()
+        return Scored(draws[i], every[number], 1 / len(every), terms, *seen)
 
     found = [loss(first, clean, state, i, i, 0) for i in range(len(draws))]
     later = [i for i in heads if len(scored(draws[i], cfg)) == 2]
