@@ -1,13 +1,13 @@
 """How long an update of E038 takes, by what it draws, and how much memory it needs.
 
-Labels, cameras, lengths and contacts are the real ones. The video features and the
-drawings are random, because their values change no time: ``redraw`` is the time of a copy
-here, and ``redraw/timing.py`` has that of the real drawing and its encoder. Nothing is
-read from a disk while the clock runs, either.
+Labels, cameras, lengths and contacts are the real ones, and so are the drawing and its
+encoder in ``job.times``. The video features are random and its frames are black, because
+their values change no time. Nothing is read from a disk while the clock runs: that is in
+the log of every training.
 
-    rows.jsonl     every update as soon as it has ended: its parts, the attention to the
-                   original video within them, the peak of the memory and the gradient
-    timing.json    the same rows, and what follows from them, after the last one
+There is a row for every update as soon as it has ended: its parts, the attention to the
+original video within them, the peak of the memory and the gradient. What follows from
+them comes after the last one.
 
 Two ways to compute that attention run side by side, see ``WAYS``. They give the same
 values, so each of them can take the place of the other without another training.
@@ -15,16 +15,12 @@ values, so each of them can take the place of the other without another training
 
 from __future__ import annotations
 
-import argparse
 import functools
 import gc
-import json
 import time
 from collections import defaultdict
-from collections.abc import Callable, Iterator, Sequence
-from contextlib import nullcontext
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from itertools import islice
-from pathlib import Path
 from statistics import fmean, median
 from types import MethodType
 from typing import Any, Protocol
@@ -33,9 +29,6 @@ import numpy as np
 import torch
 from torch import Tensor
 from torch.nn import functional as F
-from torch.nn.attention import SDPBackend, sdpa_kernel
-
-from src.utils.io import save_json_atomic
 
 from ..features.inputs import Row
 from ..models.feedback import LimbFK
@@ -49,22 +42,21 @@ from ..selfcorrect.timing import (
     RandomGrids,
     middle,
     players_of,
-    training_views,
 )
-from ..training.data import Example, statistics
-from .config import Config, little, load
+from ..training.data import Example
+from .config import Config
 from .gradients import pulls
 from .network import Block, SceneNetwork
 from .objective import Redraw, losses
 from .rope import BOUND, GridAttention, Keys, Look
 from .sampler import sample
 from .schedule import Draw, Kind, of_update, scored
-from .tables import Tables, open_files, with_soles
+from .tables import Tables
 from .updater import Updater
 
 PARTS = ("quiet", "redraw", "main", "last", "loss", "backward", "optimizer")
 REPEATS = 4  # the first one of them also gets its memory
-UPDATES = 24  # of every period
+UPDATES = 60  # of every period
 # In the order of the run: before the rollouts, halfway to all of them, with all of them,
 # and with drawings.
 PERIODS = (10_000, 30_000, 40_000, 45_000)
@@ -76,7 +68,7 @@ CASES: dict[str, tuple[Kind, int, bool, bool]] = {
     "rollout": ("rollout", 8, False, False),
     "rollout_with_drawing": ("rollout", 8, False, True),
 }
-DRAWINGS: tuple[tuple[int, ...], ...] = ((), (1,), (4, 8, 12))  # of the sampler
+DRAWINGS: tuple[tuple[int, ...], ...] = ((), (15,), (4, 8, 12))  # of the sampler
 
 
 class Twice(GridAttention):
@@ -240,19 +232,29 @@ class Supply(Protocol):
 
 
 class Random:
-    """Features and drawings of the right size, and no frames."""
+    """Features of the right size. Without a ``redraw``, the drawings are random too and
+    need no frames."""
 
-    def __init__(self, cfg: Config, frames: int, device: torch.device):
+    def __init__(
+        self,
+        cfg: Config,
+        frames: int,
+        device: torch.device,
+        redraw: Redraw | None = None,
+    ):
         self.grids = RandomGrids(cfg, frames, device)
-        self.redraw = self.grids
+        self.redraw: Redraw = redraw or self.grids
+        self.video = self.grids.nothing
+        if redraw is not None:
+            size = (frames, 448, 768, 3)
+            self.video = torch.zeros(size, dtype=torch.uint8, device=device)
 
     def of(self, example: Example) -> Example:
         found: Example = self.grids.of(example)
         return found
 
     def frames(self, example: Example) -> Tensor:
-        found: Tensor = self.grids.nothing
-        return found
+        return self.video[: example.frames]
 
 
 class Trial:
@@ -357,6 +359,49 @@ def pulls_of(
     return dict(case=case, name=example.name, seconds=taken) | row
 
 
+def way_by_way(
+    trial: Trial, fk: LimbFK, example: Example, case: str, tables: Tables
+) -> Row:
+    """The same update by every way, from the same weights and without dropout: how far its
+    loss and its gradient are from those of ``split``, as a part of them. ``again`` is
+    ``split`` once more, for what the GPU does not repeat."""
+    supply, network = trial.supply, trial.network
+    found: dict[str, tuple[float, list[Tensor]]] = {}
+    for name, way in (*WAYS.items(), ("again", WAYS["split"])):
+        go(network, way, trial.spans)
+        trial.updater.optimizer.zero_grad()
+        total = losses(
+            network,
+            fk,
+            supply.of(example),
+            trial.updater.stats,
+            plan_of(trial.cfg, case, 1),
+            torch.Generator(device=trial.device).manual_seed(trial.cfg.seed),
+            supply.redraw,
+            supply.frames(example) if CASES[case][-1] else None,
+            tables,
+            key=None,
+        ).total
+        total.backward()
+        grads = [p.grad for p in network.parameters() if p.grad is not None]
+        found[name] = float(total.detach()), [g.clone() for g in grads]
+    trial.updater.optimizer.zero_grad()
+    trial.spans.pairs.clear()
+
+    def size(tensors: Iterable[Tensor]) -> float:
+        return float(torch.stack([x.double().norm() for x in tensors]).norm())
+
+    loss, grads = found.pop("split")
+    return dict(case=case, name=example.name, loss=loss) | {
+        name: dict(
+            loss=abs(its - loss) / abs(loss),
+            gradient=size(a - b for a, b in zip(others, grads, strict=True))
+            / size(grads),
+        )
+        for name, (its, others) in found.items()
+    }
+
+
 def fitted(cfg: Config, rows: Sequence[Row], plans: Sequence[Sequence[Draw]]) -> Row:
     """Seconds by ``work``: the numbers to multiply it with, and how far the updates are
     from that, as a share of their time."""
@@ -375,8 +420,9 @@ def fitted(cfg: Config, rows: Sequence[Row], plans: Sequence[Sequence[Draw]]) ->
 
 
 def over_the_run(cfg: Config, fit: Row, lengths: Sequence[int]) -> Row:
-    """Mean seconds of an update in every part of the run. The lengths are those of the
-    views in the order of the run."""
+    """Mean seconds of an update in every part of the run, and the hours of the part. The
+    lengths are those of the views in the order of the run. Without the reads, the
+    validations and the checkpoints."""
     order = list(islice(steps(cfg, len(lengths), 0, of_update), cfg.total))
     x = np.array([work(cfg, lengths[step.view], step.draws) for step in order])
     rise, full = cfg.rollout_rise
@@ -386,13 +432,16 @@ def over_the_run(cfg: Config, fit: Row, lengths: Sequence[int]) -> Row:
         "with drawings": (cfg.visual_after, cfg.total),
         "all": (0, cfg.total),
     }
-    return {
+    found: Row = {
         name: {
             key: float((x[a:b] @ np.array(fit[key]["factors"])).mean()) for key in fit
         }
         | dict(updates=b - a)
         for name, (a, b) in spans.items()
     }
+    for part in found.values():
+        part["hours"] = part["seconds"] * part["updates"] / 3600
+    return found
 
 
 def time_sampler(
@@ -440,18 +489,19 @@ def time_updates(
     cfg: Config,
     stats: Statistics,
     *,
+    redraw: Redraw | None = None,
     updates: int = UPDATES,
     repeats: int = REPEATS,
     save: Callable[[Row], None] = lambda row: None,
 ) -> Row:
-    """``views`` are those of the training, without the mirrored ones."""
+    """``views`` are those of the training, without the mirrored ones. For ``redraw`` see
+    ``Random``."""
     fk = fk.to(device)
     # 1,140 times with four players take more than the longest view, 1,178 with two.
     largest = max(views, key=lambda e: e.frames * (1 + players_of(e)))
     lengths = [e.frames for e in views]
-    trial = Trial(
-        cfg, fk, stats, tables, Random(cfg, max(lengths), device), device, save
-    )
+    supply = Random(cfg, max(lengths), device, redraw)
+    trial = Trial(cfg, fk, stats, tables, supply, device, save)
     plans: list[Sequence[Draw]] = []
 
     def update(view: Example, plan: Sequence[Draw], way: str, **about: Any) -> None:
@@ -478,6 +528,14 @@ def time_updates(
                         size=size,
                         repeat=repeat,
                     )
+    drawn = "rollout_with_drawing"
+    if "too_large" in next(
+        r for r in reversed(trial.rows) if (r["way"], r["case"]) == ("split", drawn)
+    ):
+        # Would parts of the update fit, one after the other?
+        for draws in (cfg.draws // 2, 1):
+            about = dict(item="part", case=drawn, draws=draws)
+            update(largest, plan_of(cfg, drawn, draws), "split", **about)
     for number in PERIODS:
         first = min(number, cfg.total - updates)
         order = steps(cfg, len(views), first, of_update)
@@ -491,6 +549,7 @@ def time_updates(
     ]
     fit = fitted(cfg, [r for r, _ in counted], [p for _, p in counted])
     gradients = [pulls_of(trial, fk, middle(views), case, tables) for case in CASES]
+    alike = [way_by_way(trial, fk, middle(views), case, tables) for case in CASES]
     sampler = list(time_sampler(trial, fk, [middle(views), largest], stats.to(device)))
     return dict(
         config=cfg.record(),
@@ -501,6 +560,8 @@ def time_updates(
         parameters=sum(p.numel() for p in trial.network.parameters()),
         cases=by_case(trial.rows),
         ways=side_by_side(trial.rows),
+        ways_from_the_same_weights=alike,
+        periods=by_period(trial.rows),
         fit=fit,
         run=over_the_run(cfg, fit, lengths),
         gradients=gradients,
@@ -535,6 +596,24 @@ def by_case(rows: Sequence[Row]) -> list[Row]:
     return found
 
 
+def by_period(rows: Sequence[Row]) -> list[Row]:
+    """Means of the updates of every period, with the draws and the lengths of the run."""
+    found = []
+    for number in PERIODS:
+        every = [r for r in rows if r.get("period") == number]
+        whole = [r for r in every if "seconds" in r]
+        row: Row = dict(period=number, updates=len(every))
+        row["too_large"] = len(every) - len(whole)
+        for key in ("frames", "seconds", "to_video_seconds"):
+            row[key] = fmean(r[key] for r in whole)
+        row["parts"] = {p: fmean(r["parts"][p] for r in whole) for p in PARTS}
+        kinds = whole[0]["kinds"]
+        row["kinds"] = {k: fmean(r["kinds"][k] for r in whole) for k in kinds}
+        row["peak_allocated"] = max(r.get("peak_allocated", 0) for r in whole)
+        found.append(row)
+    return found
+
+
 def side_by_side(rows: Sequence[Row]) -> list[Row]:
     """``twice`` over ``split``: the time and the peak of the same update."""
     cases = {(r["size"], r["case"], r["way"]): r for r in by_case(rows)}
@@ -548,60 +627,3 @@ def side_by_side(rows: Sequence[Row]) -> list[Row]:
                     row[key] = twice[key] / split[key]
             found.append(row)
     return found
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("allmatch", "events", "feet", "checkpoints", "output"):
-        parser.add_argument(f"--{name}", type=Path, required=True)
-    parser.add_argument("--longest", type=int, help="only views up to so many frames")
-    parser.add_argument("--updates", type=int, default=UPDATES, help="of every period")
-    parser.add_argument("--repeats", type=int, default=REPEATS, help="of every case")
-    parser.add_argument(
-        "--cpu", action="store_true", help="a little network, to try this"
-    )
-    args = parser.parse_args()
-    from ..allmatch.data import AllMatch
-    from ..scripts.flow import gpu_device
-
-    device, cfg = torch.device("cpu"), load()
-    if args.cpu:
-        cfg = little(cfg)
-    else:
-        device = gpu_device()
-    source = AllMatch(args.allmatch).source
-    fk = LimbFK(args.checkpoints).to(device)
-    tables = with_soles(open_files(cfg, args.events, args.feet, source.manifest_sha), args.checkpoints, fk)
-    views = training_views(args.allmatch)
-    stats = statistics(views)
-    if args.longest is not None:
-        views = [e for e in views if e.frames <= args.longest]
-    args.output.mkdir(parents=True)
-
-    def save(row: Row) -> None:
-        line = json.dumps(row, allow_nan=False)
-        with (args.output / "rows.jsonl").open("a") as f:
-            print(line, file=f)
-        print(line, flush=True)
-
-    # As in training: never the plain attention, which would keep every weight of it.
-    fast = [SDPBackend.FLASH_ATTENTION, SDPBackend.EFFICIENT_ATTENTION]
-    with nullcontext() if args.cpu else sdpa_kernel(fast):
-        found = time_updates(
-            views,
-            fk,
-            tables,
-            device,
-            cfg,
-            stats,
-            updates=args.updates,
-            repeats=args.repeats,
-            save=save,
-        )
-    save_json_atomic(found, args.output / "timing.json")
-    shown = ("cases", "ways", "run", "gradients", "sampler")
-    print(json.dumps({k: found[k] for k in shown}, indent=1), flush=True)
-
-
-if __name__ == "__main__":
-    main()

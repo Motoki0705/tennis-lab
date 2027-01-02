@@ -2,6 +2,7 @@
 
 import json
 import os
+import subprocess
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -277,3 +278,27 @@ def test_extraction_plan_no_submission(tmp_path: Path) -> None:
         subprocess.run(["bash", str(entry), "plan", "e026", "da3"], check=True)
     with pytest.raises(subprocess.CalledProcessError):
         subprocess.run(["bash", str(entry), "plan", "e028", "bodies-trial"], check=True)
+
+
+def test_the_stages_of_e038() -> None:
+    entry = Path("src/tasks/mono_scene_fm/scripts/meiji/submit.sh").resolve()
+    run, before = "20261229T010203Z-ab12", "20261230T010203Z-ab12"
+
+    def plan(*arguments: str) -> str:
+        command = ["bash", str(entry), "plan", "e038", *arguments]
+        done = subprocess.run(command, text=True, capture_output=True)
+        return done.stdout if done.returncode == 0 else ""
+
+    found = plan("check", "--after", before)
+    assert found.rstrip().endswith("e035_run.sh e038 check")
+    assert "--mem 64G --wall-minutes 90 " in found and f"--after {before} " in found
+    assert "--outputs outputs/mono_scene_fm/generate/e038-rollout-check " in found
+    assert "--issue 5081 " in found
+    found = plan("train", "--resume", run)
+    assert found.rstrip().endswith(f"e035_run.sh e038 train --resume {run}")
+    assert "--mem 256G --mem-later 40G@90m --wall-minutes 2880 " in found
+    assert f"--resume-of {run} " in found
+    # ``Study.outputs`` looks for its checkpoints there.
+    assert "--outputs outputs/mono_scene_fm/train/e038-rollout-train " in found
+    for wrong in (["check", "--resume", run], ["train", run], ["evaluate"], []):
+        assert not plan(*wrong)

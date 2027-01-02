@@ -293,7 +293,7 @@ def test_no_gradient_goes_from_one_step_to_the_one_before_it():
 
 
 def test_the_terms_of_a_loss_and_how_they_count_at_their_time():
-    network = lively()
+    network = lively(tiny(nll_weight=0.01))
     cfg = network.cfg
     found = one_update(network, [draw("basic", 9), draw("rollout", 12)])
     for x, time in zip(found.scored, (8 / 16, 12 / 16, 13 / 16), strict=True):
