@@ -1,9 +1,8 @@
 {
   "name": "e038-rollout",
   "undecided": {
-    "1_weights_of_losses": [
+    "weights_of_losses": [
       "nll_weight",
-      "events.positive",
       "events.event_weight",
       "events.tte_weight",
       "events.hitter_weight",
@@ -16,25 +15,7 @@
       "feet.state_weight",
       "player_weights"
     ],
-    "2_distance_at_a_shot": [
-      "players.reach_delta",
-      "players.reach_ball_gap",
-      "players.reach_wrist_gap"
-    ],
-    "3_states_of_the_feet": ["feet.table_sha256", "players.floor_allowance"],
-    "not_listed": [
-      "physics.floor_allowance",
-      "physics.velocity_scale",
-      "physics.dynamics_scale",
-      "physics.height_scale",
-      "physics.bounce_scale",
-      "physics.contact_scale",
-      "players.pelvis_scale",
-      "players.turn_scale",
-      "players.turn_change_scale",
-      "players.floor_scale",
-      "players.slide_scale"
-    ]
+    "states_of_the_feet": ["feet.table_sha256"]
   },
   "seed": 42,
   "draws_of": "e038-rollout",
@@ -121,15 +102,15 @@
     "state_weight": 0.01
   },
   "players": {
-    "pelvis_scale": 1.0,
-    "turn_scale": 2.0,
-    "turn_change_scale": 50.0,
-    "floor_allowance": 0.02,
-    "floor_scale": 0.05,
-    "slide_scale": 0.5,
-    "reach_delta": 0.1,
-    "reach_ball_gap": 0.2,
-    "reach_wrist_gap": 0.1
+    "pelvis_scale": 0.5,
+    "turn_scale": 2.3,
+    "turn_change_scale": 75.0,
+    "floor_allowance": 0.03,
+    "floor_scale": 0.03,
+    "slide_scale": 0.2,
+    "reach_delta": 0.05,
+    "reach_ball_gap": 0.3,
+    "reach_wrist_gap": 0.15
   },
   "player_weights": {
     "pelvis": 0.01,

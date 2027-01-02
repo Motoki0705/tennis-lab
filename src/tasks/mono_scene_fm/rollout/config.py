@@ -28,12 +28,7 @@ from .rope import BOUND
 
 NAME = "e038-rollout"
 PATH = CONFIGS / "e038.json"
-Question = Literal[
-    "1_weights_of_losses",
-    "2_distance_at_a_shot",
-    "3_states_of_the_feet",
-    "not_listed",  # there, and open all the same
-]
+Question = Literal["weights_of_losses", "states_of_the_feet"]
 
 
 class FootSettings(Strict):
@@ -55,8 +50,7 @@ class PlayerWeights(Strict):
 
 class Config(Common):
     name: Literal["e038-rollout"]
-    # Dotted names of what is in ``record`` and not chosen, by the open question of #5081
-    # §3.6 that it belongs to.
+    # Dotted names of what is in ``record`` and not chosen, by what is still asked.
     undecided: dict[Question, tuple[str, ...]]
     events: ContactSettings
     physics: PhysicsSettings

@@ -40,13 +40,27 @@ def test_what_the_issue_has_fixed():
     assert events.reach == (0.35, 0.9)
 
 
-def test_the_contacts_and_the_flight_are_those_of_e036_for_now():
+def test_the_contacts_and_the_flight_are_those_of_e036():
     """All but the loss of the reach, which is another one."""
     last, cfg = earlier(CONDITIONS["e036-e"]), load()
     assert last.events is not None and cfg.physics == last.physics
     before = last.events.model_dump()
     assert before.pop("reach_scale") and before.pop("one_side")
     assert cfg.events.model_dump() == before
+
+
+def test_the_distances_that_were_measured_on_the_training_views():
+    """See the decisions of #5081: metres, metres per second, and their change."""
+    found = load().players
+    assert (found.reach_delta, found.reach_wrist_gap, found.reach_ball_gap) == (
+        *(0.05, 0.15, 0.30),
+    )
+    assert (found.pelvis_scale, found.turn_scale, found.turn_change_scale) == (
+        *(0.5, 2.3, 75),
+    )
+    assert (found.floor_allowance, found.floor_scale, found.slide_scale) == (
+        *(0.03, 0.03, 0.2),
+    )
 
 
 def test_the_look_of_a_drawing_is_recorded_from_what_draws_it(monkeypatch):
@@ -62,8 +76,8 @@ def test_no_training_begins_with_open_values(tmp_path):
     cfg = load()
     for name in (
         *("nll_weight", "events.event_weight", "physics.floor_weight"),
-        *("feet.state_weight", "player_weights", "physics.velocity_scale"),
-        *("feet.table_sha256", "players.reach_delta", "players.slide_scale"),
+        *("feet.state_weight", "player_weights", "events.reach_weight"),
+        "feet.table_sha256",
     ):
         assert any(name in names for names in cfg.undecided.values())
     parts = Parts(Sticks(), None, lambda rows: None, lambda x: x)
@@ -79,19 +93,16 @@ def test_no_training_begins_with_open_values(tmp_path):
     assert not root.exists()
     decided(tiny()).require_decided()
     still_open = decided(tiny()).model_copy(update=dict(undecided=cfg.undecided))
-    with pytest.raises(ValueError, match="cannot train, not decided: 1_weights"):
+    with pytest.raises(ValueError, match="cannot train, not decided: weights_of"):
         still_open.require_decided()
 
 
 @pytest.mark.parametrize(
     "changes, message",
     [
-        (
-            dict(undecided={"2_distance_at_a_shot": ("nll_wait",)}),
-            "no setting: nll_wait",
-        ),
-        (dict(undecided={"2_distance_at_a_shot": ("events.x",)}), "events.x"),
-        (dict(undecided={"2_distance_at_a_shot": ("visual", "visual")}), "twice"),
+        (dict(undecided={"weights_of_losses": ("nll_wait",)}), "setting: nll_wait"),
+        (dict(undecided={"weights_of_losses": ("events.x",)}), "events.x"),
+        (dict(undecided={"weights_of_losses": ("visual", "visual")}), "twice"),
         (dict(undecided={"6_more": ("visual",)}), "undecided"),
         (dict(heads=8), "Expected 12 heads"),
         (dict(rollout_rise=(8, 8)), "begin and stay"),
