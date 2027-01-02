@@ -13,24 +13,27 @@
       "physics.bounce_weight",
       "physics.contact_weight",
       "physics.floor_weight",
-      "foot_states",
-      "player_physics"
+      "feet.state_weight",
+      "player_weights"
     ],
-    "2_teachers": [
-      "events.reach_scale",
-      "events.one_side",
+    "2_distance_at_a_shot": [
+      "players.reach_delta",
+      "players.reach_ball_gap",
+      "players.reach_wrist_gap"
+    ],
+    "3_states_of_the_feet": ["feet.table_sha256", "players.floor_allowance"],
+    "not_listed": [
       "physics.floor_allowance",
       "physics.velocity_scale",
       "physics.dynamics_scale",
       "physics.height_scale",
       "physics.bounce_scale",
-      "physics.contact_scale"
-    ],
-    "not_listed": [
-      "nll_mean",
-      "drawing_look",
-      "schedule",
-      "tuning_schedule"
+      "physics.contact_scale",
+      "players.pelvis_scale",
+      "players.turn_scale",
+      "players.turn_change_scale",
+      "players.floor_scale",
+      "players.slide_scale"
     ]
   },
   "seed": 42,
@@ -58,19 +61,20 @@
   "visual_gate": 0.1,
   "steps": 16,
   "draws": 4,
+  "steps_drawn": "uniform",
   "first": 0.1,
-  "rollout": 0.5,
+  "rollout": 1.0,
   "rollout_rise": [20000, 40000],
   "basic_history": 0.5,
-  "visual": 0.6666666666666666,
+  "visual": 0.3333333333333333,
   "visual_after": 40000,
+  "validation_rollout": 0.5,
   "dropout": 0.1,
   "stochastic_depth": 0.1,
   "static_weight": 0.1,
   "projection_weight": 0.5,
   "fk_weight": 40.0,
   "nll_weight": 0.01,
-  "nll_mean": "points",
   "nll_pixels": 16.0,
   "nll_metres": 1.0,
   "largest_variance": 64.0,
@@ -88,8 +92,6 @@
     "side_frames": 3,
     "drag": 0.029,
     "reach": [0.35, 0.9],
-    "reach_scale": 0.1,
-    "one_side": 0.5,
     "event_weight": 0.036,
     "tte_weight": 0.72,
     "hitter_weight": 0.09,
@@ -114,8 +116,28 @@
     "contact_weight": 0.015,
     "floor_weight": 10.0
   },
-  "foot_states": null,
-  "player_physics": null,
+  "feet": {
+    "table_sha256": null,
+    "state_weight": 0.01
+  },
+  "players": {
+    "pelvis_scale": 1.0,
+    "turn_scale": 2.0,
+    "turn_change_scale": 50.0,
+    "floor_allowance": 0.02,
+    "floor_scale": 0.05,
+    "slide_scale": 0.5,
+    "reach_delta": 0.1,
+    "reach_ball_gap": 0.2,
+    "reach_wrist_gap": 0.1
+  },
+  "player_weights": {
+    "pelvis": 0.01,
+    "turn": 0.01,
+    "turn_change": 0.01,
+    "floor": 0.01,
+    "slide": 0.01
+  },
   "learning_rate": 0.0002,
   "weight_decay": 0.05,
   "clip_norm": 1.0,

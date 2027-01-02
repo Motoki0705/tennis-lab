@@ -18,19 +18,39 @@ from ..redraw.marks import LOOK
 from ..selfcorrect.config import (
     CONFIGS,
     Common,
-    EventSettings,
+    ContactSettings,
     PhysicsSettings,
     Share,
+    Strict,
 )
+from .motion import PlayerSettings
 from .rope import BOUND
 
 NAME = "e038-rollout"
 PATH = CONFIGS / "e038.json"
 Question = Literal[
     "1_weights_of_losses",
-    "2_teachers",
+    "2_distance_at_a_shot",
+    "3_states_of_the_feet",
     "not_listed",  # there, and open all the same
 ]
+
+
+class FootSettings(Strict):
+    """Of the head that says how each foot stands."""
+
+    table_sha256: str | None  # of ``foot_teacher.VERSION``
+    state_weight: NonNegativeFloat
+
+
+class PlayerWeights(Strict):
+    """Of ``motion.player_losses``, by the same names."""
+
+    pelvis: NonNegativeFloat
+    turn: NonNegativeFloat
+    turn_change: NonNegativeFloat
+    floor: NonNegativeFloat
+    slide: NonNegativeFloat
 
 
 class Config(Common):
@@ -38,29 +58,30 @@ class Config(Common):
     # Dotted names of what is in ``record`` and not chosen, by the open question of #5081
     # §3.6 that it belongs to.
     undecided: dict[Question, tuple[str, ...]]
-    events: EventSettings
+    events: ContactSettings
     physics: PhysicsSettings
-    # There is a head for the states of the feet, and no loss for it yet. There are no
-    # losses of the motion of the players either.
-    foot_states: None
-    player_physics: None
+    feet: FootSettings
+    players: PlayerSettings
+    player_weights: PlayerWeights
 
-    # The kinds of the draws, see ``schedule``.
+    # The kinds of the draws, see ``schedule``. All steps that a kind may have are alike.
+    steps_drawn: Literal["uniform"]
     first: Share  # of all draws
-    rollout: Share  # of the other ones, at the end of the rise
+    rollout: float = Field(gt=0, le=1)  # of the other ones, at the end of the rise
     rollout_rise: tuple[PositiveInt, PositiveInt]  # updates: none up to the first one
     basic_history: Share  # of the draws of a later step alone, with an estimate to read
     visual: Share  # of the rollouts, after ``visual_after`` updates
     visual_after: PositiveInt
+    # The same at every validation, so that its losses can be compared from the first one
+    # to the last, and so that there are always some of every kind.
+    validation_rollout: Share  # of the draws that are not the first step
 
     # How the network reads its last estimate.
     image_rope_base: float = Field(gt=1)
     geometry_gate: float  # at the start, the same in all channels of every layer
     visual_gate: float  # likewise, and at every time
 
-    nll_weight: NonNegativeFloat
-    # One mean over all valid points, or one of the ball and one of all joints.
-    nll_mean: Literal["points", "ball_and_joints"]
+    nll_weight: NonNegativeFloat  # of one mean over all valid points
     nll_pixels: PositiveFloat  # an error in the image that counts as 1
     nll_metres: PositiveFloat  # the same of a depth
     # Of an error in these units. The smallest one is its inverse, and the first is 1.
@@ -115,6 +136,8 @@ class Config(Common):
 
     def require_decided(self) -> None:
         super().require_decided()
+        if self.feet.table_sha256 is None:
+            raise ValueError(f"{self.name}: no table of the feet has been chosen")
         if self.undecided:
             found = "; ".join(f"{q}: {', '.join(n)}" for q, n in self.undecided.items())
             raise ValueError(f"{self.name} cannot train, not decided: {found}")

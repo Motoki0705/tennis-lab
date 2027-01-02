@@ -1,9 +1,9 @@
 """The losses of one prediction, each as it is and as it counts.
 
 Those of the velocity, the projection, the forward kinematics, the contacts and the flight
-are those of the earlier runs. The likelihood is new. Others come in where ``View.terms``
-adds the likelihood: what they need of the teacher is made once for a view, and ``counted``
-makes their rows for the log.
+are those of the earlier runs. The likelihood, the states of the feet, the motion of the
+players and the distance at a shot are new. What they need of the teacher is made once for
+a view.
 """
 
 from __future__ import annotations
@@ -11,17 +11,37 @@ from __future__ import annotations
 from typing import NamedTuple
 
 import torch
-from torch import Tensor
+from torch import Tensor, nn
 
 from ..models.feedback import LimbFK
 from ..models.state import Scene, Statistics
-from ..selfcorrect.contacts import Known, Targets, of_view
+from ..selfcorrect.contacts import Targets, of_view
 from ..selfcorrect.geometry import joints
 from ..selfcorrect.network import JOINTS, Events, present
-from ..selfcorrect.objective import Clip, Shares, Teacher, clip_of, scene_loss
+from ..selfcorrect.objective import (
+    WRISTS,
+    Clip,
+    Teacher,
+    clip_of,
+    event_terms,
+    flight_terms,
+    scene_terms,
+    with_total,
+)
+from ..selfcorrect.physics import at_contacts
 from ..training.data import Example
 from .config import Config
 from .geometry import on_image
+from .motion import (
+    PlayerTargets,
+    ReachTargets,
+    foot_state_loss,
+    player_losses,
+    player_targets,
+    reach_loss,
+    reach_targets,
+)
+from .tables import Tables
 from .uncertainty import Nll, bounded, nll
 
 # For the log alone: a log variance within this share of its range from one end is there.
@@ -40,9 +60,8 @@ def counted(
     }
 
 
-def bodies(fk: LimbFK, scene: Scene) -> Tensor:
-    """[F,1+22P,3] in metres: the ball and then the joints of every player."""
-    body = joints(fk, Scene(*(x[None] for x in scene)))[0]
+def points_of(scene: Scene, body: Tensor) -> Tensor:
+    """[F,1+22P,3] in metres: the ball and then the joints [F,P,22,3] of every player."""
     return torch.cat((scene.ball[:, None], body.flatten(1, 2)), 1)
 
 
@@ -53,8 +72,8 @@ class Truth(NamedTuple):
     valid: Tensor  # F,J,2: its projection, and its depth
 
     @classmethod
-    def of(cls, fk: LimbFK, clip: Clip, teacher: Teacher) -> Truth:
-        place, near = on_image(clip.camera, bodies(fk, teacher.physical))
+    def of(cls, clip: Clip, teacher: Teacher, body: Tensor) -> Truth:
+        place, near = on_image(clip.camera, points_of(teacher.physical, body))
         # Without a pose the teacher may still have a position, which is that of joint 0.
         posed = teacher.weights.players[..., None].repeat(1, 1, JOINTS)
         posed[..., 0] = teacher.pelvis
@@ -63,11 +82,12 @@ class Truth(NamedTuple):
 
 
 def spread_terms(
-    cfg: Config, fk: LimbFK, clip: Clip, found: Scene, spread: Tensor, truth: Truth
+    cfg: Config, clip: Clip, found: Tensor, spread: Tensor, truth: Truth
 ) -> dict[str, Tensor]:
-    """Of one estimate in metres, with its gradient, and of its log variances. An estimate
-    far outside of the image has no projection, and its depth alone counts."""
-    place, near = on_image(clip.camera, bodies(fk, found))
+    """Of the points of one estimate in metres, with their gradient, and of their log
+    variances. What is far outside of the image has no projection, and its depth alone
+    counts."""
+    place, near = on_image(clip.camera, found)
     valid = truth.valid & torch.stack((near, torch.ones_like(near)), -1)
     limits = cfg.log_variance
 
@@ -92,10 +112,8 @@ def spread_terms(
             f"nll_image_{name}_points": loss.counts.image.float(),
             f"nll_depth_{name}_points": loss.counts.depth.float(),
         }
-    apart = cfg.nll_mean == "ball_and_joints"
-    whole = ball.total + body.total if apart else together.total
-    points = torch.stack((*ball.counts, *body.counts)).sum()
-    terms |= counted("nll", whole, points, cfg.nll_weight)
+    points = torch.stack((*together.counts,)).sum()
+    terms |= counted("nll", together.total, points, cfg.nll_weight)
     return terms | spread_levels(bounded(spread.detach(), limits), valid, limits)
 
 
@@ -126,6 +144,7 @@ class Said(NamedTuple):
 
     events: Events  # F,...
     spread: Tensor  # F,J,2
+    feet: Tensor  # F,P,2,3
 
 
 class View(NamedTuple):
@@ -133,53 +152,97 @@ class View(NamedTuple):
 
     cfg: Config
     fk: LimbFK
+    soles: nn.Module
     clip: Clip
     teacher: Teacher
     truth: Truth
     targets: Targets
+    players: PlayerTargets
+    reach: ReachTargets
 
     @classmethod
     def of(
         cls,
         cfg: Config,
         fk: LimbFK,
+        tables: Tables,
         example: Example,
         stats: Statistics,
-        known: Known,
         device: torch.device,
     ) -> View:
-        clip = clip_of(example, stats, device)
+        clip, known = clip_of(example, stats, device), tables.of(example)
         teacher, who = Teacher.of(example, clip), present(clip.slots)
+        true, weights = teacher.physical, teacher.weights
+        targets = of_view(known.contacts, example, who, cfg.events, cfg.physics, device)
+        body = joints(fk, Scene(*(x[None] for x in true)))[0]
         return cls(
             cfg,
             fk,
+            tables.soles,
             clip,
             teacher,
-            Truth.of(fk, clip, teacher),
-            of_view(known, example, who, cfg.events, cfg.physics, device),
+            Truth.of(clip, teacher, body),
+            targets,
+            player_targets(
+                true, weights.players, teacher.pelvis, targets.seconds, known.feet, who
+            ),
+            reach_targets(
+                example,
+                known.contacts,
+                targets,
+                at_contacts(true.ball, targets, cfg.events.drag),
+                body[:, :, WRISTS],
+                who,
+                cfg.players,
+            ),
+        )
+
+    def counts(self) -> dict[str, float]:
+        """Of the targets that are the same for every prediction."""
+        found: dict[str, float] = self.targets.counts()
+        return found | dict(
+            reaches_by_distance=float(self.reach.measured.sum()),
+            reaches_by_band=float((~self.reach.measured).sum()),
+            reaches_left_out=float(self.reach.left_out),
+            frames_without_motion=float(self.players.irregular),
         )
 
     def terms(
         self, velocity: tuple[Scene, Scene], clean: Scene, said: Said, time: float
     ) -> dict[str, Tensor]:
         """``velocity`` is the predicted one and the one that leads to the teacher, and
-        ``clean`` the end of the path, all as the network has them."""
-        cfg, fk, clip = self.cfg, self.fk, self.clip
-        terms: dict[str, Tensor] = scene_loss(
-            cfg,
-            fk,
-            clip,
-            self.teacher,
-            velocity,
-            clean,
-            Shares(reach=time, flight=time),
-            said.events,
-            self.targets,
+        ``clean`` the end of the path, all as the network has them.
+
+        What asks for a plausible estimate counts ``time``: early ones are blurred anyway.
+        """
+        cfg, fk, clip, drag = self.cfg, self.fk, self.clip, self.cfg.events.drag
+        found, truth = clip.stats.decode(clean), self.teacher.physical
+        terms: dict[str, Tensor] = scene_terms(
+            cfg, fk, clip, self.teacher, velocity, found
         )
-        more = spread_terms(
-            cfg, fk, clip, clip.stats.decode(clean), said.spread, self.truth
+        body = joints(fk, Scene(*(x[None] for x in found)))[0]
+        at = at_contacts(found.ball, self.targets, drag)
+        more: dict[str, Tensor] = event_terms(said.events, self.targets, cfg.events)
+        more |= flight_terms(
+            found.ball, truth.ball, at, self.targets, cfg.physics, drag, time
         )
-        terms["total"] = terms["total"] + sum(
-            value for name, value in more.items() if name.startswith("weighted_")
+        more |= spread_terms(cfg, clip, points_of(found, body), said.spread, self.truth)
+        state = foot_state_loss(said.feet, self.players.states)
+        weight = cfg.feet.state_weight
+        more |= counted("foot_state", state.value, state.number, weight)
+        reach = reach_loss(
+            at,
+            body[:, :, WRISTS],
+            self.reach,
+            band=cfg.events.reach,
+            delta=cfg.players.reach_delta,
         )
-        return terms | more
+        weight = cfg.events.reach_weight * time
+        more |= counted("reach", reach.value, reach.number, weight)
+        more["reach_m"] = reach.metres
+        moving = player_losses(found, self.soles(found), self.players, cfg.players)
+        for name, loss in moving.items():
+            weight = getattr(cfg.player_weights, name) * time
+            more |= counted(f"player_{name}", loss.value, loss.number, weight)
+        whole: dict[str, Tensor] = with_total(terms, more)
+        return whole

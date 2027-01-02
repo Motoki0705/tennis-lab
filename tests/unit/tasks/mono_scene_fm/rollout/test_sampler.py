@@ -60,7 +60,7 @@ def test_sixteen_steps_of_euler_from_pure_noise():
     torch.testing.assert_close(
         found.scene.players, found.steps[-1].estimate.players, atol=1e-4, rtol=1e-4
     )
-    assert found.calls == dict(without_gradient=16, passes=16)
+    assert found.calls == dict(forward_states=16, forward_passes=16)
 
 
 def test_every_step_tells_its_estimate_and_how_sure_it_is():

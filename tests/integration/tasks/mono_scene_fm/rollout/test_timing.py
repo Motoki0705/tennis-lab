@@ -9,12 +9,12 @@ from src.tasks.mono_scene_fm.rollout import timing
 from src.tasks.mono_scene_fm.rollout.timing import CASES, PARTS, WAYS, time_updates
 from src.tasks.mono_scene_fm.selfcorrect.objective import RECOMPUTE_FROM
 from src.tasks.mono_scene_fm.selfcorrect.timing import RandomGrids
-from tests.support.tasks.mono_scene_fm.rally import EveryClip
 from tests.support.tasks.mono_scene_fm.rollout import (
     MarkedRenderer,
     draw,
     lively,
     one_update,
+    tables,
     tiny,
 )
 from tests.support.tasks.mono_scene_fm.selfcorrect import (
@@ -42,7 +42,7 @@ def timed():
         found = time_updates(
             views,
             Sticks(),
-            EveryClip(),
+            tables(),
             CPU,
             tiny(),
             statistics_of(views[0]),
@@ -132,7 +132,7 @@ def test_what_does_not_fit_is_a_result(monkeypatch):
         cfg,
         Sticks(),
         statistics_of(view),
-        EveryClip(),
+        tables(),
         RandomGrids(cfg, 5, CPU),
         CPU,
         rows.append,

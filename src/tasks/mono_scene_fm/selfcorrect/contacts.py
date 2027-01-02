@@ -30,7 +30,7 @@ from src.tennis_scene.analytics.ingest.input_files import FileRef
 from ..features.inputs import Row
 from ..redraw.flip import slot_order
 from ..training.data import Example
-from .config import Config, EventSettings, PhysicsSettings
+from .config import Config, ContactSettings, EventSettings, PhysicsSettings
 from .network import present
 
 VERSION = "allmatch-events-v1"
@@ -219,7 +219,7 @@ def inside(time: Vector, stretches: Vector) -> NDArray[np.int64]:
 
 
 def heat_map(
-    time: Vector, known: Known, cfg: EventSettings
+    time: Vector, known: Known, cfg: ContactSettings
 ) -> tuple[Vector, Vector, Vector, Vector]:
     """Targets and weights [F,3] of the kinds and of the time until them."""
     shape = len(time), len(KINDS)
@@ -261,7 +261,7 @@ def of_view(
     known: Known,
     example: Example,
     who: Sequence[int],
-    events: EventSettings,
+    events: ContactSettings,
     physics: PhysicsSettings | None,
     device: torch.device,
 ) -> Targets:
@@ -318,7 +318,9 @@ def of_view(
         share = (c.seconds - time[after - 1]) / (time[after] - time[after - 1])
         wrist = np.zeros(frames)
         wrist[after - 1], wrist[after] = 1 - share, share
-        weight = 1.0 if sides[e].all() else events.one_side
+        weight = 1.0
+        if isinstance(events, EventSettings) and not sides[e].all():
+            weight = events.one_side
         reach.append((e, list(who).index(c.who[0]), c.hands, wrist, weight))
 
     lags: tuple[int, ...] = ()

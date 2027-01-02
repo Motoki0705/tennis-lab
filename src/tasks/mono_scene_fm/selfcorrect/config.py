@@ -47,7 +47,7 @@ class Strict(BaseModel):
     )
 
 
-class EventSettings(Strict):
+class ContactSettings(Strict):
     """Contacts, their hitters and what these can reach. Seconds and metres."""
 
     # False while some of these are not chosen yet. Nothing trains with them.
@@ -68,14 +68,19 @@ class EventSettings(Strict):
     side_frames: Annotated[int, Field(ge=2)]
     drag: NonNegativeFloat  # per metre
     reach: tuple[NonNegativeFloat, PositiveFloat]  # from the wrist to the ball
-    reach_scale: PositiveFloat
-    # Weight of a reach with one such flight, beside 1 with both.
-    one_side: Annotated[float, Field(ge=0, le=1)]
 
     event_weight: NonNegativeFloat  # of the heat map and of the time until contacts
     tte_weight: NonNegativeFloat  # of the latter within it
     hitter_weight: NonNegativeFloat
     reach_weight: NonNegativeFloat
+
+
+class EventSettings(ContactSettings):
+    """And the loss of the reach that the conditions of E036 have."""
+
+    reach_scale: PositiveFloat
+    # Weight of a reach with one such flight, beside 1 with both.
+    one_side: Annotated[float, Field(ge=0, le=1)]
 
 
 class PhysicsSettings(Strict):
@@ -115,7 +120,7 @@ class Common(Strict):
     # E037 has chosen. The network gets BF16 from each, and the views that are scored
     # always are BF16.
     grids: Literal["BF16", "Q1"]
-    events: EventSettings | None  # heads for contacts and hitters, and their losses
+    events: ContactSettings | None  # heads for contacts and hitters, and their losses
     physics: PhysicsSettings | None  # losses of the flight
 
     width: PositiveInt
@@ -201,6 +206,7 @@ class Config(Common):
     name: Literal[
         "e035-selfcorrect", "e035-smoke", "e036-a", "e036-b", "e036-d", "e036-e"
     ]
+    events: EventSettings | None
     visual: bool  # estimates are drawn into the video and read again
     difference: bool  # beside a drawing, what it changed. Else zeros of the same size
 

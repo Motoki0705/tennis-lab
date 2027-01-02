@@ -15,7 +15,6 @@ from ..models.feedback import LimbFK
 from ..models.state import Statistics
 from ..training.data import Example
 from ..training.runner import numbers
-from .contacts import EventTable
 from .network import SceneNetwork, Tokens
 from .objective import Losses, described, losses
 from .optimizer import Averages, Optimizer, without_gradient
@@ -34,7 +33,7 @@ class BaseUpdater(ABC, Generic[Network]):
         stats: Statistics,
         rng: torch.Generator,
         redraw: Any,
-        events: EventTable | None = None,
+        events: Any = None,  # see ``run.Parts``
         done: int = 0,
     ):
         self.network, self.fk, self.stats = network, fk, stats

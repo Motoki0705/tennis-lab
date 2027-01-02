@@ -13,9 +13,13 @@ from src.tasks.mono_scene_fm.rollout.gradients import (
     weight_of,
 )
 from src.tasks.mono_scene_fm.rollout.schedule import draws, rolled
-from src.tasks.mono_scene_fm.selfcorrect.gradients import Viewed
-from tests.support.tasks.mono_scene_fm.rally import EveryClip
-from tests.support.tasks.mono_scene_fm.rollout import draw, lively, one_update, tiny
+from tests.support.tasks.mono_scene_fm.rollout import (
+    draw,
+    lively,
+    one_update,
+    tables,
+    tiny,
+)
 from tests.support.tasks.mono_scene_fm.selfcorrect import (
     CPU,
     Sticks,
@@ -23,8 +27,16 @@ from tests.support.tasks.mono_scene_fm.selfcorrect import (
     statistics_of,
 )
 
-OTHERS = ("nll_weight", "event_weight", "hitter_weight", "reach_weight")
-FLIGHT = ("velocity", "dynamics", "bounce", "contact", "floor")
+WEIGHTS = dict(
+    nll="nll_weight",
+    heatmap="event_weight",
+    hitter="hitter_weight",
+    reach="reach_weight",
+    foot_state="state_weight",
+    **{k: f"{k}_weight" for k in ("velocity", "floor")},
+    **{k: k for k in ("player_pelvis", "player_turn", "player_turn_change")},
+    **{k: k for k in ("player_floor", "player_slide")},
+)
 
 
 def weighted(**weights):
@@ -41,6 +53,12 @@ def weighted(**weights):
         for key, part in (("events", cfg.events), ("physics", cfg.physics))
     }
     parts["nll_weight"] = weights.get("nll_weight", 0.0)
+    state = weights.get("state_weight", 0.0)
+    parts["feet"] = cfg.feet.model_copy(update=dict(state_weight=state))
+    names = type(cfg.player_weights).model_fields
+    parts["player_weights"] = cfg.player_weights.model_copy(
+        update={name: weights.get(f"player_{name}", 0.0) for name in names}
+    )
     return lively(cfg.model_copy(update=parts))
 
 
@@ -62,10 +80,10 @@ def test_a_norm_is_that_of_what_the_loss_adds_to_an_update(one):
     large = weighted(nll_weight=7.0, event_weight=9.0, dynamics_weight=3.0)
     found = pulls(large, one_update(large, [one]))
     assert found["base"]["norm"] == pytest.approx(base.norm().item(), rel=1e-4)
-    losses = [*zip(("nll", "heatmap", "hitter", "reach"), OTHERS, strict=True)]
-    losses += [(name, f"{name}_weight") for name in FLIGHT if name in found["terms"]]
-    assert len(losses) > 5
-    for name, weight in losses:
+    # The flights are too short for the acceleration, for a contact and for a bounce from
+    # both sides. The time until a contact counts within the heat map.
+    assert found["terms"].keys() == WEIGHTS.keys() | {"tte"}
+    for name, weight in WEIGHTS.items():
         added = (gradient(weighted(**{weight: 1.0}), [one]) - base).norm().item()
         norm = found["terms"][name]["norm"]
         assert norm == pytest.approx(added, rel=2e-3, abs=1e-7), name
@@ -155,8 +173,7 @@ def test_the_table_is_by_what_came_before_and_by_step():
 def test_every_draw_of_an_update_is_measured_by_itself():
     network, view = weighted(), example(7)
     saved: list[dict] = []
-    known = EveryClip().of(view)
-    arguments = network, Sticks(), statistics_of(view), [Viewed(view, known)]
+    arguments = network, Sticks(), statistics_of(view), [view], tables()
     rng = torch.Generator(CPU).manual_seed(0)
     found = measure(*arguments, rng, 10, saved.append)
     cfg = network.cfg

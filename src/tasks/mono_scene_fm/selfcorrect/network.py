@@ -27,7 +27,7 @@ from torch.utils.checkpoint import checkpoint
 
 from ..models.state import Scene
 from ..models.transformer import PlayerSlots, angles, rotate, sinusoid, spatial_grid
-from .config import Common, Config, EventSettings
+from .config import Common, Config, ContactSettings
 
 VALUES = 7  # of a projected point, see ``geometry``
 JOINTS = 22
@@ -234,7 +234,7 @@ class EventHeads(nn.Module):
     """From the tokens of the ball and the players at every frame. All scores start equal,
     and every kind of contact at its ``prior``."""
 
-    def __init__(self, width: int, cfg: EventSettings):
+    def __init__(self, width: int, cfg: ContactSettings):
         super().__init__()
         self.event = nn.Sequential(
             nn.Linear(width, HEAD), nn.SiLU(), zeros(nn.Linear(HEAD, 6))
@@ -355,7 +355,7 @@ def require_same_clip(state: Scene, video: Tensor, who: Sequence[int]) -> None:
         raise ValueError("The state, the slots and the video are of different clips")
 
 
-def event_heads(cfg: Common, events: EventSettings) -> EventHeads:
+def event_heads(cfg: Common, events: ContactSettings) -> EventHeads:
     """After all shared weights, and from a seed of its own. ``manual_seed`` of torch
     itself would also change the dropout of the GPU."""
     with torch.random.fork_rng(devices=[]):

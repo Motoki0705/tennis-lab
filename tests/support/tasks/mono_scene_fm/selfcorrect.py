@@ -13,7 +13,7 @@ from src.tasks.mono_scene_fm.models.feedback import LimbFK
 from src.tasks.mono_scene_fm.models.state import Scene, Statistics
 from src.tasks.mono_scene_fm.models.transformer import PlayerSlots
 from src.tasks.mono_scene_fm.selfcorrect.config import CONDITIONS, NAME, Config, load
-from src.tasks.mono_scene_fm.selfcorrect.geometry import Camera, PhysicalScene
+from src.tasks.mono_scene_fm.selfcorrect.geometry import Camera, PhysicalScene, joints
 from src.tasks.mono_scene_fm.selfcorrect.network import SceneNetwork
 from src.tasks.mono_scene_fm.selfcorrect.schedule import Draw, Kind
 from src.tasks.mono_scene_fm.training.data import Example
@@ -104,8 +104,14 @@ def teacher(frames: int, slots: PlayerSlots, seed: int = 0) -> dict[str, np.ndar
         player_pelvis_weight=here,
         smpl_betas=rng.normal(0, 0.3, (4, 10)),
         scale=np.array([1.0, 0.95, 1.05, 1.1]),
+        # Triangulated in every frame, and where the body has them: the wrists alone.
+        player_kp_3d_vis=np.tile(here[..., None], 17),
+        player_kp_3d=np.zeros((frames, 4, 17, 3)),
     )
-    return {k: np.asarray(v, np.float32) for k, v in labels.items()}
+    found = {k: np.asarray(v, np.float32) for k, v in labels.items()}
+    body = joints(Sticks(), Scene(*(x[None] for x in Scene.from_arrays(found))))[0]
+    found["player_kp_3d"][:, :, 9:11] = body[:, :, 20:22].numpy()
+    return found | dict(player_kp_3d_vis=found["player_kp_3d_vis"] > 0)
 
 
 def example(

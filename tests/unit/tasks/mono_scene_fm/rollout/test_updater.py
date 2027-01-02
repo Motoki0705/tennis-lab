@@ -15,13 +15,13 @@ from src.tasks.mono_scene_fm.rollout.updater import (
     visual_rate,
 )
 from src.tasks.mono_scene_fm.training.saving import LOG
-from tests.support.tasks.mono_scene_fm.rally import EveryClip
 from tests.support.tasks.mono_scene_fm.rollout import (
     MarkedRenderer,
     decided,
     draw,
     lively,
     small_run,
+    tables,
     tiny,
 )
 from tests.support.tasks.mono_scene_fm.selfcorrect import (
@@ -45,7 +45,7 @@ def updater(cfg, done=0) -> Updater:
         statistics_of(view),
         torch.Generator(CPU).manual_seed(0),
         MarkedRenderer(),
-        EveryClip(),
+        tables(),
         done,
     )
 
@@ -75,8 +75,7 @@ def test_every_weight_is_in_one_part_of_the_optimizer():
 
 
 def test_what_only_a_drawing_reaches_stays_until_there_is_one():
-    """Neither a step nor the weight decay. The states of the feet have no loss yet, so
-    they stay as well."""
+    """Neither a step nor the weight decay."""
     run = updater(tiny(visual_after=3, warmup_updates=2), done=2)
     behind = names_behind(run.network, VISUAL)
     before = parameters(run.network)
@@ -85,8 +84,7 @@ def test_what_only_a_drawing_reaches_stays_until_there_is_one():
     after = parameters(run.network)
     assert all(torch.equal(before[k], after[k]) for k in behind)
     changed = {k for k in before if not torch.equal(before[k], after[k])}
-    feet = {k for k in before if k.startswith("feet.")}
-    assert len(feet) == 4 and changed == before.keys() - behind - feet
+    assert changed == before.keys() - behind
     assert row["visual_learning_rate"] == 0 and not row["redrawn"]
     row = run.step(view, frames, plan=[draw("rollout", 3, visual=True)])
     last = parameters(run.network)
@@ -107,7 +105,9 @@ def test_the_log_tells_the_kinds_the_places_and_the_calls():
         first=1, basic=1, rollout=2, basic_with_history=1, visual=1
     )
     # One earlier estimate and two heads. Then one for each, and one for the last.
-    assert row["calls"] == dict(without_gradient=3, with_gradient=5, passes=3)
+    assert row["calls"] == dict(
+        forward_states=8, forward_passes=3, backward_states=5, backward_passes=2
+    )
     assert row["draws"][3] == dict(kind="rollout", step=8, history=False, visual=True)
     assert row["targets"]["shots"] == 1
     json.dumps(row, allow_nan=False)

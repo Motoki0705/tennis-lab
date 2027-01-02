@@ -42,19 +42,21 @@ from ..features.backbones import backbone
 from ..features.inputs import Row
 from ..models.feedback import LimbFK
 from ..models.state import Statistics
-from ..selfcorrect.contacts import EventTable
-from ..selfcorrect.gradients import Viewed, choose, encode, grid_file, viewed
+from ..selfcorrect.gradients import choose, encode, grid_file, viewed
 from ..selfcorrect.run import saved_statistics
 from ..selfcorrect.timing import training_views
 from ..selfcorrect.weights import NEEDS
-from ..training.data import statistics
-from .config import NAME, Config, little, load
+from ..training.data import Example, statistics
+from .config import NAME, Config, PlayerWeights, little, load
 from .network import SceneNetwork
 from .objective import Losses, Scored, losses
 from .schedule import draws, flow_time, role, rolled
+from .tables import Tables, open_tables
 
 # Losses that count the flow time, so that they are measured with it.
-TIMED = {"reach", "velocity", "dynamics", "bounce", "contact", "floor"}
+TIMED = {"reach", "velocity", "dynamics", "bounce", "contact", "floor"} | {
+    f"player_{name}" for name in PlayerWeights.model_fields
+}
 # The rule for the likelihood: its usual share of the basic losses, and the most of it.
 USUAL, MOST = 0.05, 0.30
 
@@ -74,14 +76,17 @@ def base_of(cfg: Config, terms: dict[str, Tensor]) -> Tensor:
 
 def losses_of(cfg: Config, x: Scored, counts: dict[str, float]) -> dict[str, Tensor]:
     """Every other loss that has targets here, before its weight."""
-    found = {}
-    if any(float(v) > 0 for k, v in x.terms.items() if k.endswith("_points")):
-        found["nll"] = x.terms["nll"]
+    there = {name for name, needs in NEEDS.items() if any(counts[k] > 0 for k in needs)}
+    # The losses that E038 has of its own say so themselves, see ``terms.counted``.
+    for name in x.terms:
+        if (number := x.terms.get(f"{name}_targets")) is not None:
+            (there.add if number > 0 else there.discard)(name)
     time = flow_time(x.step, cfg)
-    for name, needs in NEEDS.items():
-        if any(counts[k] > 0 for k in needs):
-            found[name] = x.terms[name] * (time if name in TIMED else 1.0)
-    return found
+    return {
+        name: loss * (time if name in TIMED else 1.0)
+        for name, loss in x.terms.items()
+        if name in there
+    }
 
 
 def pulls(network: SceneNetwork, found: Losses) -> Row:
@@ -127,9 +132,8 @@ def pulls(network: SceneNetwork, found: Losses) -> Row:
         base=measured([base_of(cfg, x.terms) for x in every]),
         terms={name: measured([x[name] for x in others]) for name in others[0]},
         counts=found.counts,
-        # Of the likelihood at each step: how many of its two kinds have a teacher.
-        points=[
-            {k: float(v) for k, v in x.terms.items() if k.endswith("_points")}
+        targets=[
+            {k: float(v) for k, v in x.terms.items() if k.endswith("_targets")}
             for x in every
         ],
     )
@@ -210,7 +214,8 @@ def measure(
     network: SceneNetwork,
     fk: LimbFK,
     stats: Statistics,
-    views: Iterable[Viewed],
+    views: Iterable[Example],
+    tables: Tables,
     rng: torch.Generator,
     number: int,
     save: Any = lambda row: None,
@@ -221,7 +226,7 @@ def measure(
     if number > cfg.visual_after:
         raise ValueError("No draw of the measurement is drawn")
     rows = []
-    for example, known in views:
+    for example in views:
         found = draws(cfg, f"gradients:{example.name}", rolled(cfg, number), 0.0)
         for draw in found:
             result = losses(
@@ -233,7 +238,7 @@ def measure(
                 rng,
                 nothing_is_drawn,
                 None,
-                known,
+                tables,
                 key=None,
                 recompute_from=0,
             )
@@ -273,6 +278,7 @@ def main() -> None:
     parser.add_argument("--fresh", action="store_true", help="only to try this")
     parser.add_argument("--number", type=int, help="of the update with such draws")
     parser.add_argument("--events", type=Path, help="the table of the contacts")
+    parser.add_argument("--feet", type=Path, help="the table of the feet")
     parser.add_argument("--videos", type=Path)
     parser.add_argument("--encoder", type=Path, help="has encoders/ and encoder-code/")
     parser.add_argument("--cache", type=Path, help="for the features")
@@ -287,7 +293,7 @@ def main() -> None:
     if args.list:
         print("\n".join(media(row) for row in rows))
         return
-    needed = "events", "cache", "output"
+    needed = "events", "feet", "cache", "output"
     if missing := [name for name in needed if getattr(args, name) is None]:
         parser.error(f"all but --list need {', '.join(missing)}")
     if (args.checkpoint is None) != args.fresh:
@@ -300,8 +306,11 @@ def main() -> None:
 
         device = gpu_device()
     number = cfg.visual_after if args.number is None else args.number
-    contacts = EventTable(args.events, cfg.contacts_sha256, source.manifest_sha)
-    contacts.require(rows)
+    fk = LimbFK(args.ckpt).to(device)
+    tables = open_tables(
+        cfg, args.events, args.feet, source.manifest_sha, args.ckpt, fk
+    )
+    tables.require(rows)
     data = AllMatch(args.root, source)
     if unread := [row for row in rows if not grid_file(args.cache, row).is_file()]:
         if args.videos is None or args.encoder is None:
@@ -330,15 +339,17 @@ def main() -> None:
     with nullcontext() if args.cpu else sdpa_kernel(fast):
         found = measure(
             network,
-            LimbFK(args.ckpt).to(device),
+            fk,
             stats,
-            viewed(rows, data, contacts, args.cache),
+            (x.example for x in viewed(rows, data, tables.contacts, args.cache)),
+            tables,
             torch.Generator(device=device).manual_seed(cfg.seed),
             number,
             save,
         )
     report = about | dict(
         config=cfg.record(),
+        feet_sha256=tables.feet.sha256,
         draws_of_update=number,
         likelihood=weight_of(found),
         table=table(found),

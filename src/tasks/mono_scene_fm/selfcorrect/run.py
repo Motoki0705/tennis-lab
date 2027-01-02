@@ -35,7 +35,6 @@ from ..training.ending import Outlook
 from ..training.runner import numbers, same_statistics
 from ..training.saving import LAST, LOG, Saver, send
 from .config import Common, Config, Settings, leading
-from .contacts import EventTable
 from .network import SceneNetwork, Tokens
 from .objective import described, losses
 from .order import Step, steps
@@ -54,7 +53,9 @@ class Parts:
     redraw: Any  # a ``Redraw`` of the objective of its training
     film: OpenFilm
     encode: Callable[[Tensor], Tensor]  # what ``redraw`` does with the drawn frames
-    events: EventTable | None = None  # for the conditions that learn the contacts
+    # An ``EventTable`` for the conditions that learn the contacts, and for a training
+    # whose objective needs more, what has that as well.
+    events: Any = None
 
 
 def dropout_state(device: torch.device) -> Tensor:
@@ -196,7 +197,8 @@ class BaseLearner(ABC, Generic[Settings]):
 
     def plan(self, step: Step) -> list[Any]:
         """Its own draws of an update that others make, too."""
-        return step.draws
+        found: list[Any] = step.draws
+        return found
 
     def go_on(self, saved: Row) -> None:
         if not same_statistics(saved_statistics(saved), self.stats):
@@ -235,7 +237,8 @@ class Learner(BaseLearner[Config]):
         return Updater(network, *args)
 
     def order(self, views: int, start: int) -> Iterator[Step]:
-        return steps(self.cfg, views, start)
+        found: Iterator[Step] = steps(self.cfg, views, start)
+        return found
 
     def plan(self, step: Step) -> list[Draw]:
         found: list[Draw] = under(self.cfg, step.draws)

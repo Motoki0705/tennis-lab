@@ -18,13 +18,13 @@ from torch import Tensor
 
 from ..models.feedback import LimbFK
 from ..models.state import Scene
-from ..selfcorrect.geometry import Points, nowhere
+from ..selfcorrect.geometry import Points, joints, nowhere
 from ..selfcorrect.network import Events
 from ..selfcorrect.objective import Clip, each, noise
 from .geometry import history, on_image
 from .network import SceneNetwork
 from .objective import Ends, Passes, Redraw
-from .terms import bodies
+from .terms import points_of
 
 
 class Step(NamedTuple):
@@ -91,7 +91,8 @@ def sample(
             prediction, clean = passes(state, [t], read, picture)
             ends = passes.ends(prediction, clean)
             estimate = Scene(*(x[0] for x in ends.metres))
-            place, projected = on_image(clip.camera, bodies(fk, estimate))
+            body = joints(fk, ends.metres)[0]
+            place, projected = on_image(clip.camera, points_of(estimate, body))
             found.append(
                 Step(
                     t,

@@ -84,7 +84,7 @@ def draws(cfg: Config, key: str, rollout: float, visual: float) -> list[Draw]:
         kept = residuals(cfg, rngs["residuals"]), residuals(cfg, rngs["residuals"])
         if kind < cfg.first:
             found.append(Draw("first", 1, False, False, kept))
-        elif kind < cfg.first + (1 - cfg.first) * rollout:
+        elif rollout == 1 or kind < cfg.first + (1 - cfg.first) * rollout:
             t = step(1, cfg.steps - 1, place)
             found.append(Draw("rollout", t, False, drawn < visual, kept))
         else:
@@ -105,9 +105,10 @@ def of_update(cfg: Config, done: int) -> list[Draw]:
 
 
 def watched(cfg: Config, name: str) -> list[Draw]:
-    """Of a view of the validation, the same after any number of updates: with as many
-    rollouts as at the end of the rise, and without a drawing, so no frames are read."""
-    return draws(cfg, f"validation:{name}", cfg.rollout, 0.0)
+    """Of a view of the validation, the same after any number of updates. They have a share
+    of their own, which keeps the single steps that the training ends with the rise. There
+    is no drawing, so no frames are read."""
+    return draws(cfg, f"validation:{name}", cfg.validation_rollout, 0.0)
 
 
 def counted(found: Sequence[Draw]) -> dict[str, int]:

@@ -2,25 +2,34 @@
 
 from __future__ import annotations
 
-from collections.abc import Generator, Iterator, Sequence
+from collections.abc import Generator, Iterable, Iterator, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, NamedTuple
 
+import numpy as np
 import torch
-from torch import Tensor
+from torch import Tensor, nn
 
 from src.tasks.mono_scene_fm.models.state import Scene
 from src.tasks.mono_scene_fm.models.transformer import PlayerSlots
 from src.tasks.mono_scene_fm.redraw.marks import Marks
 from src.tasks.mono_scene_fm.rollout.config import Config, load
+from src.tasks.mono_scene_fm.rollout.feet import POINTS
+from src.tasks.mono_scene_fm.rollout.foot_teacher import (
+    STATES,
+    UNKNOWN,
+    Feet,
+    FootTable,
+)
 from src.tasks.mono_scene_fm.rollout.geometry import History
 from src.tasks.mono_scene_fm.rollout.network import Prediction, SceneNetwork
 from src.tasks.mono_scene_fm.rollout.objective import Losses, losses
 from src.tasks.mono_scene_fm.rollout.run import Learner
 from src.tasks.mono_scene_fm.rollout.schedule import Draw, Kind
+from src.tasks.mono_scene_fm.rollout.tables import Tables
 from src.tasks.mono_scene_fm.selfcorrect.data import FLIPPED
-from src.tasks.mono_scene_fm.selfcorrect.geometry import Camera, PhysicalScene
+from src.tasks.mono_scene_fm.selfcorrect.geometry import Camera, PhysicalScene, joints
 from src.tasks.mono_scene_fm.selfcorrect.order import Step
 from src.tasks.mono_scene_fm.selfcorrect.run import Condition, Parts, train
 from src.tasks.mono_scene_fm.training.data import Dataset, Example
@@ -37,6 +46,8 @@ from tests.support.tasks.mono_scene_fm.selfcorrect import (
     film,
     statistics_of,
 )
+
+K = len(POINTS)
 
 
 def tiny(**changes: Any) -> Config:
@@ -60,7 +71,8 @@ def tiny(**changes: Any) -> Config:
 def decided(cfg: Config, table_sha256: str = "0" * 64) -> Config:
     """As if the values had been chosen, so that a training may begin."""
     events = cfg.events.model_copy(update=dict(table_sha256=table_sha256))
-    return cfg.model_copy(update=dict(undecided={}, events=events))
+    feet = cfg.feet.model_copy(update=dict(table_sha256=table_sha256))
+    return cfg.model_copy(update=dict(undecided={}, events=events, feet=feet))
 
 
 def lively(cfg: Config | None = None, seed: int = 3) -> SceneNetwork:
@@ -73,6 +85,41 @@ def lively(cfg: Config | None = None, seed: int = 3) -> SceneNetwork:
 def draw(kind: Kind, step: int, *, history: bool = False, visual: bool = False) -> Draw:
     full = ((1.0,) * 4,) * 2
     return Draw(kind, step, history, visual, (full, full))
+
+
+class StickSoles(nn.Module):
+    """Between two joints of each leg of ``Sticks``."""
+
+    def forward(self, scene: Scene) -> Tensor:
+        body = joints(Sticks(), Scene(*(x[None] for x in scene)))[0]
+        heel, toe = body[:, :, [7, 8], None], body[:, :, [10, 11], None]
+        found: Tensor = heel + torch.linspace(0, 1, K)[:, None] * (toe - heel)
+        return found
+
+
+class EveryFoot(FootTable):
+    """No file: every left foot stands on its heel, and every right one is in the air, then
+    unknown and then slides. The floor is in the middle of the players."""
+
+    def __init__(self) -> None:
+        self.sha256 = "f" * 64
+
+    def require(self, rows: Iterable[dict[str, Any]]) -> None:
+        pass
+
+    def of(self, example: Example) -> Feet:
+        frames = example.frames
+        states = np.full((frames, 4, 2), UNKNOWN)
+        states[:, :, 0] = STATES.index("still")
+        states[: frames // 3, :, 1] = STATES.index("air")
+        states[-(frames // 3) :, :, 1] = STATES.index("sliding")
+        still = np.zeros((frames - 1, 4, 2, K), bool)
+        still[:, :, 0, :2] = True
+        return Feet(states, still, np.full(4, 1.0))
+
+
+def tables() -> Tables:
+    return Tables(EveryClip(), EveryFoot(), StickSoles())
 
 
 class MarkedRenderer(Renderer):
@@ -116,7 +163,7 @@ def one_update(
         torch.Generator(CPU).manual_seed(seed),
         redraw or MarkedRenderer(),
         film(view.frames),
-        EveryClip().of(view),
+        tables(),
         key=key,
         **changes,
     )
@@ -164,7 +211,7 @@ def small_run(
     def encoded(x: Tensor) -> Tensor:
         raise AssertionError("encoded")
 
-    parts = Parts(Sticks(), renderer, Film, encoded, EveryClip())
+    parts = Parts(Sticks(), renderer, Film, encoded, tables())
     condition = Condition(cfg, parts, resume=resume, learner=Learner)
     (result,) = train([condition], data, LocalArtifactStore(root), "0" * 40, CPU)
     return result

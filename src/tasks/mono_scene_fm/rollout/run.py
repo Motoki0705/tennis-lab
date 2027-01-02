@@ -32,7 +32,7 @@ class Learner(BaseLearner[Config]):
     def watch(self, example: Example, rng: torch.Generator) -> dict[str, Tensor]:
         updater = self.updater
         if updater.events is None:
-            raise ValueError("The contacts are missing")
+            raise ValueError("The tables of the contacts and the feet are missing")
         found = losses(
             updater.network,
             updater.fk,
@@ -42,7 +42,7 @@ class Learner(BaseLearner[Config]):
             rng,
             updater.redraw,
             None,
-            updater.events.of(example),
+            updater.events,
             key=None,
         )
         return described(found)

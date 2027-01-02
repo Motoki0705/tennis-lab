@@ -75,7 +75,7 @@ class Updater(BaseUpdater[SceneNetwork]):
         mark: Callable[[str], None],
     ) -> Losses:
         if self.events is None:
-            raise ValueError("The contacts are missing")
+            raise ValueError("The tables of the contacts and the feet are missing")
         return losses(
             self.network,
             self.fk,
@@ -85,7 +85,7 @@ class Updater(BaseUpdater[SceneNetwork]):
             self.rng,
             self.redraw,
             frames,
-            self.events.of(example),
+            self.events,
             key=update_key(self.done),
             mark=mark,
         )

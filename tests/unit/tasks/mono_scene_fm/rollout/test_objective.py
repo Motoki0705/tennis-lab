@@ -21,12 +21,12 @@ from src.tasks.mono_scene_fm.rollout.terms import counted, spread_levels
 from src.tasks.mono_scene_fm.rollout.uncertainty import bounded
 from src.tasks.mono_scene_fm.selfcorrect.geometry import points
 from src.tasks.mono_scene_fm.selfcorrect.objective import Teacher, clip_of, noise
-from tests.support.tasks.mono_scene_fm.rally import EveryClip
 from tests.support.tasks.mono_scene_fm.rollout import (
     MarkedRenderer,
     draw,
     lively,
     one_update,
+    tables,
     tiny,
     watch,
 )
@@ -148,7 +148,10 @@ def test_the_head_is_as_in_the_sampler():
     assert not quiet.with_gradient and not quiet.regularized
     assert not any(x.requires_grad for x in (*quiet.found.velocity, quiet.found.spread))
     assert all(x.with_gradient and x.regularized for x in scored)
-    assert found.calls == dict(without_gradient=2, with_gradient=3, passes=3)
+    # Two heads, and then one state and two states with a loss.
+    assert found.calls == dict(
+        forward_states=5, forward_passes=3, backward_states=3, backward_passes=2
+    )
 
 
 @pytest.mark.parametrize("visual", [False, True])
@@ -248,7 +251,8 @@ def test_the_likelihood_reaches_both_heads_and_the_body():
     network = lively()
     found = one_update(network, [draw("first", 1)])
     found.scored[0].terms["weighted_nll"].backward()
-    grads = gradients(network)
+    every = gradients(network)
+    grads = {k: v for k, v in every.items() if v is not None}
     for part in (
         "ball_spread",
         "player_spread",
@@ -259,7 +263,7 @@ def test_the_likelihood_reaches_both_heads_and_the_body():
         assert grads[f"{part}.weight"].abs().max() > 0, part
     body = [k for k in names_behind(network, ("video", "scene", "ffn", "modulate"))]
     assert all(grads[k].abs().max() > 0 for k in body)
-    assert all(grads[k] is None for k in names_behind(network, ("heads",)))
+    assert all(every[k] is None for k in names_behind(network, ("heads",)))
 
 
 def test_no_gradient_goes_from_one_step_to_the_one_before_it():
@@ -282,9 +286,10 @@ def test_no_gradient_goes_from_one_step_to_the_one_before_it():
     assert all(x is not None and x.abs().max() > 0 for x in own)
     # What reads the estimate does learn from the step that reads it.
     later.terms["total"].backward()
+    grads = {k: v for k, v in gradients(network).items() if v is not None}
     for part in ("ball_points", "player_points", "told"):
         for name in names_behind(network, (part,)):
-            assert gradients(network)[name].abs().max() > 0
+            assert grads[name].abs().max() > 0
 
 
 def test_the_terms_of_a_loss_and_how_they_count_at_their_time():
@@ -301,6 +306,13 @@ def test_the_terms_of_a_loss_and_how_they_count_at_their_time():
         assert terms["heatmap"] > 0
         assert terms["weighted_heatmap"] == pytest.approx(0.036 * terms["heatmap"])
         assert terms["weighted_nll"] == pytest.approx(0.01 * terms["nll"])
+        state = terms["weighted_foot_state"]
+        assert state == pytest.approx(cfg.feet.state_weight * terms["foot_state"])
+        for name, weight in cfg.player_weights:
+            loss = weight * time * terms[f"player_{name}"]
+            assert terms[f"weighted_player_{name}"] == pytest.approx(loss)
+            assert terms[f"player_{name}_targets"] > 0 and loss > 0
+        assert terms["reach"] > 0 and terms["reach_targets"] == 1
         counted = sum(v for k, v in terms.items() if k.startswith("weighted_"))
         pixels = terms["projection_ball"] + terms["projection_pelvis"]
         # The groups of the velocity, as E035 has them. The static one is at 0.1 there.
@@ -317,11 +329,8 @@ def test_the_terms_of_a_loss_and_how_they_count_at_their_time():
 
 def test_the_likelihood_is_of_every_point_with_a_teacher():
     """7 times, of which the ball has 6. Nobody is without a pose."""
-    both = {}
-    for mean in ("points", "ball_and_joints"):
-        found = one_update(lively(tiny(nll_mean=mean)), [draw("first", 1)])
-        both[mean] = {k: float(v.detach()) for k, v in found.scored[0].terms.items()}
-    terms = both["points"]
+    found = one_update(lively(), [draw("first", 1)])
+    terms = {k: float(v.detach()) for k, v in found.scored[0].terms.items()}
     counts = {
         (kind, part): terms[f"nll_{kind}_{part}_points"]
         for kind in ("image", "depth")
@@ -335,14 +344,12 @@ def test_the_likelihood_is_of_every_point_with_a_teacher():
         for kind in ("image", "depth")
     )
     assert terms["nll"] == pytest.approx(means, rel=1e-4)
-    apart = sum(terms[f"nll_{kind}_{part}"] for kind, part in counts)
-    assert both["ball_and_joints"]["nll"] == pytest.approx(apart, rel=1e-4)
+    assert terms["nll_targets"] == sum(counts.values())
 
 
 def test_the_likelihood_of_a_known_error():
     """All points 3 m deeper than the teacher and as sure as a variance of 4."""
     network = lively()
-    cfg = network.cfg
     a = math.log(4) / math.log(64)
     raw = math.log((1 + a) / (1 - a))
     with torch.no_grad():
@@ -360,7 +367,6 @@ def test_the_likelihood_of_a_known_error():
     for name in ("image_ball", "depth_joints"):
         level = float(terms[f"log_variance_{name}"])
         assert level == pytest.approx(math.log(4), rel=1e-4)
-    assert cfg.nll_mean == "points"
 
 
 def test_a_loss_without_a_target_is_told_from_a_perfect_one():
@@ -423,6 +429,6 @@ def test_a_drawing_needs_the_frames():
             torch.Generator(CPU).manual_seed(0),
             MarkedRenderer(),
             None,
-            EveryClip().of(VIEW),
+            tables(),
             key=None,
         )

@@ -27,7 +27,6 @@ from ..models.feedback import LimbFK
 from ..models.state import Scene, Statistics
 from ..models.transformer import PlayerSlots
 from ..redraw.marks import Marks
-from ..selfcorrect.contacts import Known
 from ..selfcorrect.geometry import (
     Camera,
     PhysicalScene,
@@ -51,6 +50,7 @@ from .config import Config
 from .geometry import History, history
 from .network import Prediction, SceneNetwork
 from .schedule import Draw, flow_time, role, scored
+from .tables import Tables
 from .terms import Said, View
 from .uncertainty import bounded
 
@@ -138,7 +138,8 @@ class Passes:
         recompute: bool = False,
     ):
         self.network, self.fk, self.clip = network, fk, clip
-        # States that were predicted, by what for, and the passes that they took.
+        # States that were predicted and passes that these took, and how many of them a
+        # gradient goes back through.
         self.calls: Counter[str] = Counter()
         self.recompute = recompute
         with self.autocast():
@@ -182,9 +183,9 @@ class Passes:
                 kept=kept,
                 recompute=self.recompute and torch.is_grad_enabled(),
             )
-        what = "with_gradient" if torch.is_grad_enabled() else "without_gradient"
-        self.calls[what] += len(steps)
-        self.calls["passes"] += 1
+        for way in ("forward", "backward")[: 1 + torch.is_grad_enabled()]:
+            self.calls[f"{way}_states"] += len(steps)
+            self.calls[f"{way}_passes"] += 1
         return found, estimate(state, found.velocity, s)
 
     def ends(self, prediction: Prediction, clean: Scene) -> Ends:
@@ -232,7 +233,7 @@ def losses(
     rng: torch.Generator,
     redraw: Redraw,
     frames: Tensor | None,
-    known: Known,
+    tables: Tables,
     *,
     key: str | None,
     recompute_from: int = RECOMPUTE_FROM,
@@ -244,7 +245,7 @@ def losses(
     ``mark`` is told what has just ended. From ``recompute_from`` frames on, a backward
     pass computes the blocks again: less memory, more time, the same values."""
     cfg, device = network.cfg, rng.device
-    view = View.of(cfg, fk, example, stats, known, device)
+    view = View.of(cfg, fk, tables, example, stats, device)
     clip, taught = view.clip, view.teacher.normal
     eps = noise(len(draws), example.frames, taught.players.shape[1], rng)
     taught = each(lambda x: x.expand(len(draws), *x.shape), taught)
@@ -308,7 +309,7 @@ def losses(
             take(state, [k]), take(taught, [i]), passes.times([every[number]])
         )
         velocity = row_of(found.velocity, k), row_of(corrected, 0)
-        said = Said(row_of(found.events, k), found.spread[k])
+        said = Said(row_of(found.events, k), found.spread[k], found.feet[k])
         terms = view.terms(velocity, row_of(clean, k), said, time)
         return Scored(draws[i], every[number], 1 / len(every), terms)
 
@@ -326,7 +327,7 @@ def losses(
         found += [loss(second, clean, state, k, i, 1) for k, i in enumerate(later)]
     total = torch.stack([x.weight * x.terms["total"] for x in found]).sum() / len(draws)
     mark("loss")
-    return Losses(total, found, view.targets.counts(), dict(passes.calls))
+    return Losses(total, found, view.counts(), dict(passes.calls))
 
 
 def described(found: Losses) -> dict[str, Tensor]:

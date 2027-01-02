@@ -1,5 +1,6 @@
 """Which draws an update has, and which of their steps have a loss."""
 
+import math
 from collections import Counter
 from itertools import chain
 
@@ -30,8 +31,8 @@ def drawn(cfg=CFG, number=50_000, visual=CFG.visual):
 
 @pytest.mark.parametrize(
     "number, rollout",
-    [(1, 0), (20_000, 0), (25_000, 0.1125), (30_000, 0.225), (40_000, 0.45)]
-    + [(50_000, 0.45)],
+    [(1, 0), (20_000, 0), (25_000, 0.225), (30_000, 0.45), (35_000, 0.675)]
+    + [(40_000, 0.9), (50_000, 0.9)],
 )
 def test_the_shares_of_the_kinds(number, rollout):
     """The table of the issue, §3.4."""
@@ -44,13 +45,26 @@ def test_the_shares_of_the_kinds(number, rollout):
 
 
 def test_the_shares_of_the_tuning():
-    """Of all draws: 10, 45, 15 and 30 percent."""
+    """Of all draws: 10, 0, 60 and 30 percent."""
     found = counted(drawn())
     total = 4 * MANY
     assert found["visual"] / total == pytest.approx(0.3, abs=0.015)
     without = found["rollout"] - found["visual"]
-    assert without / total == pytest.approx(0.15, abs=0.01)
-    assert found["basic"] / total == pytest.approx(0.45, abs=0.015)
+    assert without / total == pytest.approx(0.6, abs=0.015)
+    assert found["basic"] == found["basic_with_history"] == 0
+
+
+@pytest.mark.parametrize("first", [0.1, 0.3, 0.7])
+def test_no_single_step_is_left_when_the_rise_has_ended(first, monkeypatch):
+    """From update 40,000 on, and not by the rounding of a sum either: here the largest
+    number that there is decides about the kind."""
+    cfg = CFG.model_copy(update=dict(first=first))
+    assert rolled(cfg, 39_999) < 1 == rolled(cfg, 40_000) == rolled(cfg, 50_000)
+    last = math.nextafter(1.0, 0.0)
+    monkeypatch.setattr("random.Random.random", lambda self: last)
+    found = draws(cfg, "test", rolled(cfg, 40_000), 0.0)
+    assert {(d.kind, d.step) for d in found} == {("rollout", 15)}
+    assert {d.kind for d in draws(cfg, "test", 0.0, 0.0)} == {"basic"}
 
 
 def test_a_drawing_only_after_the_last_update_without_one():
@@ -64,7 +78,7 @@ def test_a_drawing_only_after_the_last_update_without_one():
 
 
 def test_the_steps_of_every_kind():
-    found = drawn()
+    found = drawn(number=30_000)
     steps = {
         kind: {d.step for d in found if d.kind == kind}
         for kind in ("first", "basic", "rollout")
@@ -123,6 +137,17 @@ def test_another_setting_moves_nothing_else(changes, moved):
         if getattr(a, name) != getattr(b, name)
     }
     assert found == moved
+
+
+def test_the_validation_keeps_all_kinds():
+    """Of all draws: 10, 45 and 45 percent, whatever the training has by then."""
+    cfg = CFG.model_copy(update=dict(rollout=0.2))
+    found = [x for i in range(MANY) for x in watched(CFG, f"clip_{i}")]
+    assert found[:400] == [x for i in range(100) for x in watched(cfg, f"clip_{i}")]
+    shares = {kind: n / len(found) for kind, n in counted(found).items()}
+    assert shares["first"] == pytest.approx(0.1, abs=0.01)
+    assert shares["basic"] == pytest.approx(0.45, abs=0.015)
+    assert shares["rollout"] == pytest.approx(0.45, abs=0.015)
 
 
 def test_a_view_of_the_validation_always_has_the_same_draws_and_no_drawing():

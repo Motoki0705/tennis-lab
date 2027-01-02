@@ -10,8 +10,10 @@ A batch may hold scenes without an estimate. For these nothing is added and noth
 so they are predicted as if they were alone.
 
 Beside the velocity and the contacts, the last tokens give two log variances for every
-point, see ``uncertainty``, and the state of every foot. What only a drawing reaches has all its weights apart from the
-others, those of its gate too, so an update without a drawing leaves them as they are.
+point, see ``uncertainty``, and the state of every foot.
+
+What only a drawing reaches has all its weights apart from the others, those of its gate
+too, so an update without a drawing leaves them as they are.
 """
 
 from __future__ import annotations
