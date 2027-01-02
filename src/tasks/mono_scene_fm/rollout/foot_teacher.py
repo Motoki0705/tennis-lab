@@ -381,8 +381,9 @@ def as_seen(
     states, still = by_frame(clip)
     before = np.floor(cam0_frame + 1e-4).astype(np.int64)
     after = np.ceil(cam0_frame - 1e-4).astype(np.int64)
+    # Another camera may start before cam0, and end after it.
     within = (before >= 0) & (after < len(states))
-    before, after = before.clip(0), after.clip(max=len(states) - 1)
+    before, after = (x.clip(0, len(states) - 1) for x in (before, after))
     alike = (states[before] == states[after]) & within[:, None, None]
     seen = np.where(alike, states[before], UNKNOWN)
     # How often each point is not still, up to every frame.

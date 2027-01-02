@@ -321,6 +321,17 @@ def test_a_point_that_leaves_between_two_frames_did_not_stay() -> None:
     assert lost.tolist() == [25]
 
 
+@pytest.mark.parametrize("shift", [-7.5, 7.5])
+def test_a_camera_that_runs_when_cam0_does_not_sees_no_feet_there(shift: float) -> None:
+    plain, now = seen(), seen(cam0_frame=np.arange(0, T, 2) + shift)
+    outside = slice(0, 4) if shift < 0 else slice(-4, None)
+    assert (now.states[outside] == UNKNOWN).all() and not now.still[outside].any()
+    assert (now.states != UNKNOWN).any() and now.still.any()
+    assert (
+        now.states.shape == plain.states.shape and now.still.shape == plain.still.shape
+    )
+
+
 def test_from_the_other_side_of_the_net_near_is_far() -> None:
     plain, other = seen(), seen(half_turn=True)
     for i, name in enumerate(plain._fields[:2]):
