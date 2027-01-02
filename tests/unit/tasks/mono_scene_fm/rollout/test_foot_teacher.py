@@ -117,6 +117,13 @@ def test_a_pivot_stands_on_its_toes_alone() -> None:
     assert found.still[45, 0].tolist() == [i in TOES for i in range(K)]
 
 
+def test_a_foot_with_low_toes_and_a_high_heel_is_not_in_the_air() -> None:
+    feet = soles()
+    feet[30:60, 0, :, 2] += np.where(np.isin(np.arange(K), HEEL), 0.15, 0.06)
+    found, left = states(feet)
+    assert set(left[30:60]) == {UNKNOWN} and reason(found, 45) == BETWEEN
+
+
 def test_between_the_speeds_and_between_the_heights_nothing_is_known() -> None:
     feet = soles()
     feet[:, 0, :, 0] += moving(0.45, 20, 50)[:, None]
