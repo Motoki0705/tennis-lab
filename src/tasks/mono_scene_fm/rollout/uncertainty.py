@@ -33,17 +33,18 @@ class Nll(NamedTuple):
 
 
 def bounded(raw: Tensor, limits: tuple[float, float]) -> Tensor:
-    """The log variance within ``limits``, from any number of the network.
+    """The log variance within ``limits``, from any number ``a`` of the network.
 
-    A scaled tanh: the slope is 1 in the middle and never quite 0, so a value near an end
-    can still come back. ``nll`` applies it. What else reads the log variance has to apply
-    it as well, and with the same limits.
+        s = low + (high - low) sigmoid(a)
+
+    With limits of +-log(64) that is log(64) (2 sigmoid(a) - 1) of #5081: 0 gives the
+    variance 1, and none is below 1/64 or above 64. Errors are not cut off. ``nll`` applies
+    this. What else reads the log variance has to apply it as well, with the same limits.
     """
     low, high = limits
     if not low < high:
         raise ValueError(f"Expected two limits in order, got {limits}")
-    middle, half = (high + low) / 2, (high - low) / 2
-    return middle + half * torch.tanh((raw.float() - middle) / half)
+    return low + (high - low) * torch.sigmoid(raw.float())
 
 
 def nll(
