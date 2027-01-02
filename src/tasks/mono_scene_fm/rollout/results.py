@@ -241,7 +241,8 @@ RULES = {"step-before": "1 つ前から", "last-start": "直近の再描画か�
 
 
 def title(c: Condition) -> str:
-    return set_name(c.drawn) + ("" if c.visual or not c.drawn else "、描かない")
+    beside = "" if c.visual or not c.drawn else "、描かない"
+    return f"{set_name(c.drawn)}{beside}"
 
 
 def scaled(cell: Row, factor: float) -> Row:
@@ -430,9 +431,7 @@ def result_of(scored: Scored) -> Row:
     result: Row = dict(
         made_of=scored.made_of, files=scored.files, rule=rule, seeds=found
     )
-    if stage == "steps":
-        if scored.made_of["trial"]:
-            raise ValueError("Nothing is chosen from a trial")
+    if stage == "steps" and not scored.made_of["trial"]:
         steps = len(found[0]["conditions"][next(iter(conditions))]["steps"])
         result["choice"] = listed(choose(by_set(views, conditions, rule), steps))
     return result
@@ -442,9 +441,13 @@ def markdown(result: Row) -> str:
     made_of, rule = result["made_of"], result["rule"]
     first = result["seeds"][0]
     text = [
-        "# 再描画するステップ"
-        + ("の選択" if "choice" in result else "、雑音の種を変えた確かめ"),
+        f"# 再描画するステップ{'の選択' if made_of['stage'] == 'steps' else '、雑音の種を変えた確かめ'}",
         "",
+        *(
+            ["**少ない視点での試し。ここからは何も選ばない。**", ""]
+            if made_of["trial"]
+            else []
+        ),
         f"001 の検証用 {first['clips']} クリップ・{first['views']} 視点。重みは {made_of['run']} の"
         f" {made_of['updates']:,} 更新（{made_of['weights']}）。変位の基準は「{RULES[rule]}」。"
         "値は視点→クリップの順の平均、[ ] はクリップを組にした 95% 区間。",
@@ -475,7 +478,7 @@ def main() -> None:
         found, text = stage_b.result_of(scored), stage_b.markdown
     else:
         found, text = result_of(scored), markdown
-    with publish(args.output) as place:
+    with publish(args.output, shared=True) as place:  # also on the disk of the server
         save_json(found, place / "results.json")
         (place / "results.md").write_text(text(found), encoding="utf-8")
 

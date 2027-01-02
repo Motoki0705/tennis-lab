@@ -12,7 +12,7 @@ the contacts are those of match_001, and for its own clips those that the others
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from math import sqrt
+from math import log, sqrt
 
 import numpy as np
 
@@ -69,21 +69,39 @@ EVENTS = dict(shot="打球", bounce="バウンド", net="ネット")
 # How sure the steps are
 
 
-def of_points(views: Sequence[Row], name: str, step: int, kind: str) -> Row:
-    """In the units of the loss. ``ratio`` is the mean square error over the mean variance
-    that the network has said: 1 if it is right about itself, more if it is too sure."""
+COLUMNS = "points", "variance", "square", "nll"
+
+
+def of_points(
+    views: Sequence[Row],
+    name: str,
+    step: int,
+    kind: str,
+    limits: tuple[float, float],
+) -> Row:
+    """Named as in ``calibration``, and in the units of the loss. ``variance_ratio`` is 1 if
+    the network is right about itself, and less if it is too sure. ``gain`` is how much
+    better its likelihood is than with the one best variance for all points."""
     rows = []
     for v in views:
         table = np.array(v[SAID][name]["certainty"][step - 1][kind])
         one = {
             f"{key}_{i}": float(x)
             for i, line in enumerate(table)
-            for key, x in zip(("points", "variance", "square"), line, strict=True)
+            for key, x in zip(COLUMNS, line, strict=True)
         }
-        total = zip(("points", "variance", "square"), table.sum(0), strict=True)
+        total = zip(COLUMNS, table.sum(0), strict=True)
         rows.append((v["clip"], one | {k: float(x) for k, x in total}))
     counts = over_views(rows)
     sums, draws = summed(counts), redrawn(counts)
+
+    def gain(s: Mapping[str, np.ndarray]) -> np.ndarray:
+        square = np.maximum(ratio(s["square"], s["points"]), 1e-12)
+        best = np.clip(np.log(square), *limits)
+        one: np.ndarray = (square * np.exp(-best) + best) / 2
+        more: np.ndarray = one - ratio(s["nll"], s["points"])
+        return more
+
     bins = [
         dict(
             points=float(sums[f"points_{i}"]),
@@ -97,22 +115,25 @@ def of_points(views: Sequence[Row], name: str, step: int, kind: str) -> Row:
         points=float(sums["points"]),
         variance=float(sums["variance"] / sums["points"]),
         square=float(sums["square"] / sums["points"]),
-        ratio=cell(
-            ratio(sums["square"], sums["variance"]),
-            ratio(draws["square"], draws["variance"]),
+        variance_ratio=cell(
+            ratio(sums["variance"], sums["square"]),
+            ratio(draws["variance"], draws["square"]),
             len(counts),
         ),
+        gain=cell(gain(sums), gain(draws), len(counts)),
         bins=bins,
     )
 
 
-def certainty(views: Sequence[Row], name: str, steps: int) -> list[Row]:
+def certainty(
+    views: Sequence[Row], name: str, steps: int, limits: tuple[float, float]
+) -> list[Row]:
     nodes = [[v["nodes"][i] for i in v["conditions"][name]] for v in views[:1]][0]
     return [
         dict(
             step=s,
             redrawn="redraw_seconds" in nodes[s - 1],
-            **{k: of_points(views, name, s, k) for k in POINTS},
+            **{k: of_points(views, name, s, k, limits) for k in POINTS},
         )
         for s in range(1, steps + 1)
     ]
@@ -183,7 +204,11 @@ def contacts(
 # The whole
 
 
-def of_set(views: Sequence[Row], conditions: Mapping[str, Condition]) -> Row:
+def of_set(
+    views: Sequence[Row],
+    conditions: Mapping[str, Condition],
+    limits: tuple[float, float],
+) -> Row:
     names = {(c.drawn != NONE, c.visual): n for n, c in conditions.items()}
     main, none, undrawn = names[True, True], names[False, True], names[True, False]
     ends = {n: ends_of(views, n) for n in conditions}
@@ -204,7 +229,7 @@ def of_set(views: Sequence[Row], conditions: Mapping[str, Condition]) -> Row:
         },
         # Of all views, and the same for all conditions.
         counts={k: sum(row[k] for row in numbers) for k in numbers[0]},
-        certainty={n: certainty(views, n, steps) for n in (main, none)},
+        certainty={n: certainty(views, n, steps, limits) for n in (main, none)},
         feet={n: feet(views, n) for n in conditions},
     )
 
@@ -219,11 +244,12 @@ def result_of(scored: Scored) -> Row:
     }
     if len(views) != sum(map(len, scored.sets.values())):
         raise ValueError("Two views of one name")
+    limit = log(scored.made_of["config"]["largest_variance"])
     return dict(
         made_of=scored.made_of,
         files=scored.files,
         sets={
-            part: of_set([views[f] for f in files], conditions)
+            part: of_set([views[f] for f in files], conditions, (-limit, limit))
             for part, files in members.items()
         },
         contacts=contacts(views, list(conditions), members),
@@ -241,11 +267,14 @@ def sure(rows: Sequence[Row], units: Row) -> list[str]:
         of, size = row[kind], sizes[kind]
         digits = 1 if kind.endswith("image") else 2
         said, real = (size * sqrt(of[k]) for k in ("variance", "square"))
-        return f"{said:.{digits}f}／{real:.{digits}f}（{of['ratio']['mean']:.2f}）"
+        ratio, gain = (of[k]["mean"] for k in ("variance_ratio", "gain"))
+        beside = f"（{plain(ratio, 2)}、{plain(gain, 2, '+')}）"
+        return f"{said:.{digits}f}／{real:.{digits}f}{beside}"
 
     text = [
-        "予測した標準偏差／実際の誤差（二乗の比）。画像は 1 軸あたりの px、奥行きは m。"
-        "比が 1 より大きいと、自信を持ちすぎている。太字は、描いた映像を読んだステップ。",
+        "予測した標準偏差／実際の誤差（予測した分散 ÷ 誤差の二乗、尤度の利得）。画像は 1 軸あたりの px、奥行きは m。"
+        "分散の比は 1 が正しく、1 より小さいと自信を持ちすぎている。利得は、全部の点に一番良い 1 つの分散を使った時より"
+        "尤度がどれだけ良いかで、0 なら、どの点が外れているかを知らない。太字は、描いた映像を読んだステップ。",
         "",
         *grid(
             ["ステップ", *POINTS.values()],
@@ -352,6 +381,7 @@ def markdown(result: Row) -> str:
     text = [
         "# 新しい E の主評価",
         "",
+        *(["**少ない視点での試し。**", ""] if made_of["trial"] else []),
         f"重みは {made_of['run']} の {made_of['updates']:,} 更新（{made_of['weights']}）。"
         f"主の生成は S={heads[main]}、変位の基準は「{RULES[conditions[main].rule]}」。"
         "2 つの試合は合わせて平均しない。[ ] はクリップの再抽出の 95% 区間。",

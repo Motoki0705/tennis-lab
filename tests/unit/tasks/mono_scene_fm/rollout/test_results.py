@@ -139,5 +139,7 @@ def test_other_seeds_are_only_written_down(tmp_path):
 
 def test_nothing_is_chosen_from_a_trial(steps):
     trial = steps._replace(made_of=steps.made_of | dict(trial=True))
-    with pytest.raises(ValueError, match="trial"):
-        result_of(trial)
+    found = result_of(trial)
+    assert "choice" not in found
+    text = markdown(found)
+    assert "何も選ばない" in text and "選んだ S" not in text

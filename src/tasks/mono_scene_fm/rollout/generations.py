@@ -164,7 +164,8 @@ def open_directory(place: Path, identity: Row, stats: Statistics) -> None:
         if json_object(path.read_bytes(), "identity") != identity:
             raise ValueError(f"{place}: made for something else")
         return
-    if any(place.iterdir()):
+    # A job may have ended before it could write the identity, which comes last.
+    if {p.stem for p in place.iterdir()} - {Path(STATISTICS).stem, path.stem}:
         raise ValueError(f"{place}: files that nothing tells about")
     names = dict(mean=stats.mean, std=stats.std)
     written(

@@ -33,8 +33,8 @@ TIME = clock()
 def change(i, node, kept):
     """Only the last step that reads a drawing knows the contacts and stands still."""
     drawn = node.read is not None and node.read.redrawn
-    kept.ball[i, :, 1] += 0.1 if drawn else 0.2
-    kept.log_variance[i, :, 0, 1] = np.log(0.01)
+    kept.ball[i, :, 1] += 0.2 if drawn else 0.4
+    kept.log_variance[i, :, 0, 1] = np.log(0.04)
     kept.feet[i, ..., STATES.index("still" if drawn else "air")] = 1
     near = np.abs(TIME[:, None, None] - SAID) / RATE
     kept.logits[i, :, :2] = np.where(near.min(-1) < 0.02, 5 if drawn else -2, -9)
@@ -55,6 +55,7 @@ def result():
             sets[part].append(json.loads(json.dumps(found)))
     made_of = dict(
         stage="report",
+        trial=False,
         run="run_1",
         updates=50_000,
         weights="ema 0.9999",
@@ -78,9 +79,9 @@ def test_the_matches_are_never_averaged_together(result):
     }
     for found in result["sets"].values():
         ball = {n: found["scores"][n]["ball_m"]["mean"] for n in own_names()}
-        assert ball == pytest.approx({MAIN: 0.1, NONE: 0.2, UNDRAWN: 0.2}, rel=1e-3)
+        assert ball == pytest.approx({MAIN: 0.2, NONE: 0.4, UNDRAWN: 0.4}, rel=1e-3)
         better = found["better_than"][NONE]["ball_m"]["mean"]
-        assert better == pytest.approx(0.1, rel=1e-3)
+        assert better == pytest.approx(0.2, rel=1e-3)
         assert found["cost"][MAIN]["drawings"] == 1
 
 
@@ -88,11 +89,15 @@ def test_whether_a_step_is_as_sure_as_it_should_be(result):
     rows = result["sets"][MATCH001]["certainty"][MAIN]
     assert [r["step"] for r in rows if r["redrawn"]] == [16]
     size = load().nll_metres
-    for row, error in ((rows[14], 0.2), (rows[15], 0.1)):
+    for row, error in ((rows[14], 0.4), (rows[15], 0.2)):
         depth = row["ball_depth"]
-        assert depth["variance"] == pytest.approx(0.01, rel=1e-3)
+        assert depth["variance"] == pytest.approx(0.04, rel=1e-3)
         assert depth["square"] == pytest.approx((error / size) ** 2, rel=1e-2)
-        assert depth["ratio"]["mean"] == pytest.approx(depth["square"] / 0.01, rel=1e-3)
+        ratio = depth["variance_ratio"]["mean"]
+        assert ratio == pytest.approx(0.04 / depth["square"], rel=1e-3)
+        # One variance for all points could not have done better at last.
+        wrong = (1 / ratio - 1 + np.log(ratio)) / 2
+        assert depth["gain"]["mean"] == pytest.approx(-wrong, abs=1e-3)
         assert len(depth["bins"]) == 1
 
 

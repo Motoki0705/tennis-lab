@@ -10,6 +10,7 @@ import torch
 from src.tasks.mono_scene_fm.models.state import Scene
 from src.tasks.mono_scene_fm.rollout.conditions import to_choose, to_report, tree
 from src.tasks.mono_scene_fm.rollout.generations import (
+    STATISTICS,
     Kept,
     generate,
     load,
@@ -177,6 +178,10 @@ def test_nothing_is_mixed_or_read_half(tmp_path):
     (tmp_path / "new/left").write_text("")
     with pytest.raises(ValueError, match="nothing tells"):
         open_directory(tmp_path / "new", {}, statistics_of(example(5)))
+    (tmp_path / "new/left").unlink()
+    (tmp_path / "new" / STATISTICS).write_text("of a job that was stopped")
+    open_directory(tmp_path / "new", {}, statistics_of(example(5)))
+    statistics_in(tmp_path / "new")
 
 
 def test_training_views_are_never_generated(tmp_path):

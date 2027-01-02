@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
 from contextlib import nullcontext
 from multiprocessing import dummy
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -14,6 +17,7 @@ from src.tasks.mono_scene_fm.rollout.config import NAME
 from src.tasks.mono_scene_fm.rollout.evaluate import conditions_of
 from src.tasks.mono_scene_fm.rollout.generations import IDENTITY
 from src.tasks.mono_scene_fm.rollout.tables import Tables
+from src.tennis_scene.analytics.ingest.input_files import file_sha256
 from tests.integration.tasks.mono_scene_fm.rollout.test_job import (
     RUN,
     host,
@@ -117,3 +121,49 @@ def test_a_stage_gets_what_it_needs_and_nothing_else():
     ):
         with pytest.raises(ValueError, match="not with these sets"):
             made(stage, *sets)
+
+
+def test_each_half_runs_on_its_own_queue(tmp_path):
+    """And the renderer is there for the generations alone."""
+    root, output = tmp_path / "root", tmp_path / "result-files"
+    drawing = root / "cache/nvdiffrast-0.4.0"
+    python = root / "venv/bin/python"
+    for directory in (drawing, python.parent, output):
+        directory.mkdir(parents=True)
+    (drawing / "a").write_text("a")
+    digest = file_sha256(drawing / "a")
+    (drawing / "installed.sha256").write_text(f"{digest}  a\n")
+    python.write_text('#!/bin/bash\necho "${PYTHONPATH%%:*}" "${@:3}"\n')
+    python.chmod(0o755)
+    script = Path(evaluate.__file__).parents[1] / "scripts/meiji/e038_evaluate.sh"
+
+    def run(queue, *arguments):
+        env = dict(
+            PATH=os.environ["PATH"],
+            LSB_JOBID="1",
+            LSB_QUEUE=queue,
+            TENNIS_MEIJI_IA_ROOT=str(root),
+            TENNIS_MEIJI_IA_OUTPUT_DIR=str(output),
+        )
+        command = ["bash", str(script), *arguments]
+        done = subprocess.run(
+            command, env=env, cwd=tmp_path, text=True, capture_output=True
+        )
+        return done.returncode, done.stdout.splitlines()
+
+    package = "src.tasks.mono_scene_fm.rollout"
+    assert run("gpu", "generate", "steps", RUN) == (
+        0,
+        [f"{drawing} {package}.evaluate generate steps {RUN}"],
+    )
+    assert run("cpu", "score", "a", "--workers", "8") == (
+        0,
+        [
+            f"{tmp_path} {package}.evaluate score a --workers 8",
+            f"{tmp_path} {package}.results {output} --output {output}/tables",
+        ],
+    )
+    for wrong in (("cpu", "generate"), ("gpu", "score"), ("gpu",)):
+        assert run(*wrong) == (2, [])
+    (drawing / "a").write_text("b")
+    assert run("gpu", "generate", "steps", RUN) == (1, ["a: FAILED"])

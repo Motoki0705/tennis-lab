@@ -2,13 +2,20 @@
 
 import numpy as np
 import pytest
+import torch
 
 from src.tasks.mono_scene_fm.events import detections
 from src.tasks.mono_scene_fm.events.from_scene import read_scene
+from src.tasks.mono_scene_fm.models.state import Scene
+from src.tasks.mono_scene_fm.rollout.calibration import errors_of, likelihood
 from src.tasks.mono_scene_fm.rollout.conditions import to_report
 from src.tasks.mono_scene_fm.rollout.foot_teacher import STATES
+from src.tasks.mono_scene_fm.rollout.objective import Scored
 from src.tasks.mono_scene_fm.rollout.readings import BINS
+from src.tasks.mono_scene_fm.rollout.schedule import Draw
+from src.tasks.mono_scene_fm.rollout.terms import View
 from src.tasks.mono_scene_fm.selfcorrect.contacts import RATE
+from src.tasks.mono_scene_fm.selfcorrect.score import scene_of
 from tests.support.tasks.mono_scene_fm.generations import (
     perfect,
     scorer,
@@ -26,6 +33,7 @@ from tests.support.tasks.mono_scene_fm.rally import (
     path,
 )
 from tests.support.tasks.mono_scene_fm.rollout import EveryFoot
+from tests.support.tasks.mono_scene_fm.selfcorrect import CPU, DOUBLES
 
 CONDITIONS = to_report("step-before", (4,))
 MAIN, NONE, UNDRAWN = (c.name for c in CONDITIONS)
@@ -121,16 +129,39 @@ def test_how_sure_a_step_is_stands_beside_its_error():
     (rows,) = [measured(change)["said"][MAIN]["certainty"]]
     assert len(rows) == 16
     depth = np.array(rows[-1]["ball_depth"])
-    assert depth.shape == (BINS, 3)
+    assert depth.shape == (BINS, 4)
     bin_of = int((1 - 1 / np.log(64)) / 2 * BINS)
     count = int((view().teacher["ball_weight"] > 0).sum())
     assert np.flatnonzero(depth[:, 0]).tolist() == [bin_of]
+    nll = (0.25 * np.e - 1) / 2
     np.testing.assert_allclose(
-        depth[bin_of], [count, count * np.exp(-1), count * 0.25], rtol=1e-3
+        depth[bin_of] / count, [1, np.exp(-1), 0.25, nll], rtol=1e-3
     )
     joints = np.array(rows[-1]["joints_image"])
     assert joints[BINS // 2, 0] == joints[:, 0].sum() == 100 * 4 * 22
     assert joints[:, 2].sum() == pytest.approx(0, abs=1e-3)
+
+
+def test_the_points_and_errors_are_those_of_the_training():
+    """In the same units as ``calibration`` has them for the examples of the training."""
+    e, own = view(), scorer()
+    (record, kept), last = perfect(e, [CONDITIONS[1]], noisy), 15
+    table = own.score("match_001", e, record, kept, [NONE])["said"][NONE]["certainty"]
+    seen = View.of(own.cfg, own.fk, own.tables, e, own.stats, CPU)
+    metres = scene_of(Scene(*(x[last] for x in kept.scenes())), own.stats, DOUBLES)
+    end = own.stats.normalize(metres)
+    spread = torch.from_numpy(kept.log_variance[last].astype(np.float32))
+    share = ((spread - own.cfg.log_variance[0]) / np.ptp(own.cfg.log_variance)).double()
+    x = Scored(Draw("first", 1, False, False, ((), ())), 1, 1.0, {}, end, share.logit())
+    for (part, kind), found in errors_of(seen, x).items():
+        points, variance, square, nll = np.sum(table[last][f"{part}_{kind}"], 0)
+        assert points == len(found.square) > 0
+        for a, b in (
+            (variance, found.log_variance.exp()),
+            (square, found.square),
+            (nll, likelihood(found.square, found.log_variance)),
+        ):
+            assert a == pytest.approx(float(b.double().sum()), rel=1e-3)
 
 
 def test_the_states_of_the_feet_are_counted():

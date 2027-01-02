@@ -42,13 +42,13 @@ from ..selfcorrect.physics import at_contacts
 from ..selfcorrect.score import scene_of
 from ..selfcorrect.tables import in_the_image
 from ..training.data import Example
+from .calibration import likelihood
 from .config import Config
 from .foot_teacher import STATES, UNKNOWN
 from .generations import Kept, load
-from .geometry import on_image
 from .motion import at_shot, change, meeting
 from .tables import Tables
-from .terms import View, points_of
+from .terms import View, placed, points_of
 
 AT_ONCE = 16  # scenes, for the memory
 # Steps of a factor of 2 in the variance, if its limits are 1/64 and 64.
@@ -117,17 +117,16 @@ def of_end(
 
 
 def certainty(view: View, scene: Scene, log_variance: Tensor) -> Row:
-    """By kind of the points: [BINS,3] with the points whose variance is in the bin, the sum
-    of these variances and that of their square errors, all in the units of the loss. Both
-    axes of the image have one variance, so half the square of the distance goes with it.
+    """By kind of the points: [BINS,4] with the points whose variance is in the bin, the sum
+    of these variances, of their square errors and of their likelihoods. The points and the
+    units are those of ``calibration``, which has the same for the training.
     """
-    cfg, clip, truth = view.cfg, view.clip, view.truth
+    cfg = view.cfg
     body = joints(view.fk, Scene(*(x[None] for x in scene)))[0]
-    place, near = on_image(clip.camera, points_of(scene, body))
+    place, valid = placed(view.clip, points_of(scene, body), view.truth)
     units = torch.tensor([cfg.nll_pixels, cfg.nll_pixels, cfg.nll_metres])
-    square = ((place - truth.place) / units).double().square()
-    square = torch.stack((square[..., :2].sum(-1) / 2, square[..., 2]), -1)
-    valid = truth.valid & torch.stack((near, torch.ones_like(near)), -1)
+    square = ((place - view.truth.place) / units).double().square()
+    square = torch.stack((square[..., :2].mean(-1), square[..., 2]), -1)
     low, high = cfg.log_variance
     logs = log_variance.double()
     bins = ((logs - low) / (high - low) * BINS).long().clamp(0, BINS - 1)
@@ -136,12 +135,9 @@ def certainty(view: View, scene: Scene, log_variance: Tensor) -> Row:
         for axis, name in enumerate(("image", "depth")):
             use = valid[:, which, axis]
             at = bins[:, which, axis][use]
-            table = torch.zeros(BINS, 3, dtype=torch.float64)
-            columns = (
-                torch.ones(len(at)),
-                logs[:, which, axis][use].exp(),
-                square[:, which, axis][use],
-            )
+            own, said = (x[:, which, axis][use] for x in (square, logs))
+            table = torch.zeros(BINS, 4, dtype=torch.float64)
+            columns = torch.ones(len(at)), said.exp(), own, likelihood(own, said)
             for k, values in enumerate(columns):
                 table[:, k].index_add_(0, at, values.double())
             found[f"{part}_{name}"] = table.tolist()
