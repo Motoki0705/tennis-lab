@@ -8,11 +8,13 @@ there for now, and a training stops, see ``Config.require_decided``.
 from __future__ import annotations
 
 import math
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import Field, NonNegativeFloat, PositiveFloat, PositiveInt
 
+from ..redraw.marks import LOOK
 from ..selfcorrect.config import (
     CONFIGS,
     Common,
@@ -24,26 +26,22 @@ from .rope import BOUND
 
 NAME = "e038-rollout"
 PATH = CONFIGS / "e038.json"
-Steps = tuple[PositiveInt, PositiveInt]  # the first and the last one, both included
 Question = Literal[
-    "1_likelihood",
-    "2_history",
-    "3_visual",
-    "4_geometry",
-    "5_contacts_and_physics",
+    "1_weights_of_losses",
+    "2_teachers",
     "not_listed",  # there, and open all the same
 ]
 
 
 class Config(Common):
     name: Literal["e038-rollout"]
-    # Dotted names of settings in this file whose values are not chosen, by the open
-    # question of #5081 §3.6 that they belong to.
+    # Dotted names of what is in ``record`` and not chosen, by the open question of #5081
+    # §3.6 that it belongs to.
     undecided: dict[Question, tuple[str, ...]]
     events: EventSettings
     physics: PhysicsSettings
-    # Parts of the design that do not exist here: there is no head for the state of the
-    # feet with a teacher for it, and there are no losses of the motion of the players.
+    # There is a head for the states of the feet, and no loss for it yet. There are no
+    # losses of the motion of the players either.
     foot_states: None
     player_physics: None
 
@@ -51,19 +49,14 @@ class Config(Common):
     first: Share  # of all draws
     rollout: Share  # of the other ones, at the end of the rise
     rollout_rise: tuple[PositiveInt, PositiveInt]  # updates: none up to the first one
-    rollout_steps: Steps
-    rollout_history: Literal["none", "before"]  # what the head of a rollout reads
-    basic_steps: Steps
-    basic_history: Share  # of the draws without a rollout, with an estimate to read
-    # Where that comes from: a prediction of the step before, or of the same step.
-    basic_history_from: Literal["before", "same"]
+    basic_history: Share  # of the draws of a later step alone, with an estimate to read
     visual: Share  # of the rollouts, after ``visual_after`` updates
     visual_after: PositiveInt
 
-    # How the network reads the points of its last estimate.
-    rope_periods: tuple[PositiveFloat, PositiveFloat]  # patches, in equal ratios
-    hidden_at: Literal["entry"]  # of every layer, before it reads the video
-    hidden_gate: Literal["channels"]  # of each layer, from zero on
+    # How the network reads its last estimate.
+    image_rope_base: float = Field(gt=1)
+    geometry_gate: float  # at the start, the same in all channels of every layer
+    visual_gate: float  # likewise, and at every time
 
     nll_weight: NonNegativeFloat
     # One mean over all valid points, or one of the ball and one of all joints.
@@ -74,18 +67,17 @@ class Config(Common):
     largest_variance: float = Field(gt=1)
     spread_init_std: PositiveFloat  # of the weights that give the variances
 
-    # What only a drawing reaches: warms up by itself, and falls to zero with the rest.
+    # ``schedule`` leads from ``learning_rate`` to the tuned one, where the drawings
+    # begin. From there on the body has that, and what only a drawing reaches the last.
+    tuned_learning_rate: PositiveFloat
     visual_learning_rate: PositiveFloat
-    visual_warmup_updates: PositiveInt
-    marks: Literal["sides"]  # of the contacts in a drawing, see ``redraw.marks.LOOK``
-    visual_gate: Literal["zero"]  # at the start, as of every other residual
+    tuning_schedule: Literal["constant"]
 
     def model_post_init(self, context: object) -> None:
         super().model_post_init(context)
-        values = self.model_dump()
         names = [name for found in self.undecided.values() for name in found]
         for name in names:
-            part: Any = values
+            part: Any = self.record()
             for key in name.split("."):
                 if not isinstance(part, dict) or key not in part:
                     raise ValueError(f"Undecided, but no setting: {name}")
@@ -94,17 +86,27 @@ class Config(Common):
             raise ValueError("Undecided twice")
         if self.heads != 2 * BOUND or (self.width // self.heads) % 8:
             raise ValueError(f"Expected {2 * BOUND} heads of a multiple of 8")
-        (a, b), (c, d) = self.basic_steps, self.rollout_steps
-        if not (1 < a <= b <= self.steps and c <= d < self.steps):
-            raise ValueError("The first step is a kind of its own, and no step is last")
         if self.rollout_rise[0] >= self.rollout_rise[1]:
             raise ValueError("Expected the updates where the rollouts begin and stay")
-        if self.rope_periods[0] >= self.rope_periods[1]:
-            raise ValueError("Expected the shortest period and then the longest one")
         if self.updates is not None and not (
-            self.visual_after + self.visual_warmup_updates < self.updates
+            self.warmup_updates < self.visual_after < self.updates
         ):
-            raise ValueError("No updates with a drawing after the warmup for them")
+            raise ValueError("Expected a warmup, and drawings at some time after it")
+        if self.tuned_learning_rate > self.learning_rate:
+            raise ValueError("The tuning is not faster than the training before it")
+
+    def record(self) -> dict[str, Any]:
+        """How a drawing looks is a setting too. Its values are beside what draws them."""
+        look = {k: as_json(v) for k, v in asdict(LOOK).items()}
+        found: dict[str, Any] = super().record() | dict(drawing_look=look)
+        return found
+
+    @property
+    def contacts_sha256(self) -> str:
+        """Of the table with the contacts."""
+        if self.events.table_sha256 is None:
+            raise ValueError(f"{self.name}: no table of the contacts has been chosen")
+        return str(self.events.table_sha256)
 
     @property
     def log_variance(self) -> tuple[float, float]:
@@ -116,6 +118,17 @@ class Config(Common):
         if self.undecided:
             found = "; ".join(f"{q}: {', '.join(n)}" for q, n in self.undecided.items())
             raise ValueError(f"{self.name} cannot train, not decided: {found}")
+
+
+def little(cfg: Config) -> Config:
+    """With a network that a CPU can run, to try a command from its start to its end."""
+    size = dict(width=96, layers=2, redraw_layers=(2,), ffn_width=128)
+    found: Config = Config.model_validate(cfg.model_dump() | size)
+    return found
+
+
+def as_json(value: Any) -> Any:
+    return [as_json(x) for x in value] if isinstance(value, tuple) else value
 
 
 def load(path: Path = PATH) -> Config:

@@ -1,7 +1,8 @@
 """One update of E038, and its optimizer.
 
-What only a drawing reaches learns at a rate of its own. Until the first drawing it has no
-gradient, so neither a step nor the weight decay touches it.
+The rate of the body falls until the drawings begin, and is even from there on. What only a
+drawing reaches learns at a rate of its own. Until the first drawing it has no gradient, so
+neither a step nor the weight decay touches it.
 """
 
 from __future__ import annotations
@@ -12,26 +13,29 @@ from collections.abc import Callable, Sequence
 from torch import Tensor
 
 from ..features.inputs import Row
-from ..selfcorrect.optimizer import KINDS, Groups, Optimizer, Part, factor, split
+from ..selfcorrect.optimizer import KINDS, Groups, Optimizer, Part, split
 from ..selfcorrect.updater import BaseUpdater
 from ..training.data import Example
 from .config import Config
 from .network import SceneNetwork
-from .objective import Losses, described, losses
+from .objective import NEAR_LIMITS, Losses, described, losses
 from .schedule import Draw, counted, of_update, update_key
 
 BEHIND_A_DRAWING = {"change", "redrawn", "modulate_redrawn"}
 
 
+def body_rate(cfg: Config, done: int) -> float:
+    """Of the update after ``done`` updates: up, down in half a cosine, and even."""
+    step, begun = done + 1, cfg.warmup_updates
+    highest, lowest = cfg.learning_rate, cfg.tuned_learning_rate
+    if step <= begun:
+        return float(highest * step / begun)
+    progress = min((step - begun) / (cfg.visual_after - begun), 1.0)
+    return float(lowest + (highest - lowest) * (1 + math.cos(math.pi * progress)) / 2)
+
+
 def visual_rate(cfg: Config, done: int) -> float:
-    """Of the update after ``done`` updates."""
-    step = done + 1 - cfg.visual_after
-    highest: float = cfg.visual_learning_rate
-    if step <= cfg.visual_warmup_updates:
-        return float(highest * max(step, 0) / cfg.visual_warmup_updates)
-    left = cfg.total - cfg.visual_after - cfg.visual_warmup_updates
-    progress = min((step - cfg.visual_warmup_updates) / left, 1.0)
-    return highest * 0.5 * (1 + math.cos(math.pi * progress))
+    return float(cfg.visual_learning_rate * (done >= cfg.visual_after))
 
 
 def parts_of(network: SceneNetwork) -> list[Part]:
@@ -49,7 +53,7 @@ def parts_of(network: SceneNetwork) -> list[Part]:
         }
 
     return [
-        Part(chosen(False), lambda done: cfg.learning_rate * factor(cfg, done)),
+        Part(chosen(False), lambda done: body_rate(cfg, done)),
         Part(chosen(True), lambda done: visual_rate(cfg, done)),
     ]
 
@@ -97,4 +101,6 @@ class Updater(BaseUpdater[SceneNetwork]):
             ],
             kinds=counted(draws),
             calls=found.calls,
+            # What ``lowest_fraction`` and ``highest_fraction`` count in the losses.
+            near_limits_share_of_range=NEAR_LIMITS,
         )

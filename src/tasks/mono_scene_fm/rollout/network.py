@@ -1,7 +1,8 @@
 """The scene transformer of E038: E035's, with another way to read its last estimate.
 
-The points of that estimate enter every layer twice. They are added to the tokens through a
-gate, and to the queries for the video, as before. And they turn the queries and the keys
+The points of that estimate enter every layer twice. They are added to the tokens of the
+ball and the players through a gate, before anything else, and to the queries for the
+video, as before. And they turn the queries and the keys
 of half of the heads, see ``rope``, for the video and for a drawing alike. Nothing else
 tells a patch its place.
 
@@ -9,7 +10,7 @@ A batch may hold scenes without an estimate. For these nothing is added and noth
 so they are predicted as if they were alone.
 
 Beside the velocity and the contacts, the last tokens give two log variances for every
-point, see ``uncertainty``. What only a drawing reaches has all its weights apart from the
+point, see ``uncertainty``, and the state of every foot. What only a drawing reaches has all its weights apart from the
 others, those of its gate too, so an update without a drawing leaves them as they are.
 """
 
@@ -25,6 +26,7 @@ from torch.nn import functional as F
 from ..models.state import Scene
 from ..models.transformer import PlayerSlots, sinusoid
 from ..selfcorrect.network import (
+    HEAD,
     JOINTS,
     SUBLAYERS,
     Attention,
@@ -62,6 +64,7 @@ class Prediction(NamedTuple):
     events: Events
     # N,F,J,2: of the ball and then of the 22 joints of every player, before any limits.
     spread: Tensor
+    feet: Tensor  # N,F,P,2,3: left and right, scores of in the air, still and sliding
 
 
 class Video(NamedTuple):
@@ -84,13 +87,16 @@ class Block(nn.Module):
         super().__init__()
         d, channels = cfg.width, cfg.features.channels
         self.dropout = cfg.dropout
-        self.told = nn.Parameter(torch.zeros(d))
+        self.told = nn.Parameter(torch.full((d,), cfg.geometry_gate))
         self.video = GridAttention(d, cfg.heads, channels)
         self.scene = Attention(d, cfg.heads, d)
         self.ffn = SwiGLU(d, cfg.ffn_width)
         self.modulate = zeros(nn.Linear(d, 3 * (len(SUBLAYERS) - 1) * d))
         self.redrawn = GridAttention(d, cfg.heads, d) if redrawn else None
         self.modulate_redrawn = zeros(nn.Linear(d, 3 * d)) if redrawn else None
+        if self.modulate_redrawn is not None:
+            with torch.no_grad():
+                self.modulate_redrawn.bias[2 * d :] = cfg.visual_gate
 
     def compare(
         self, queries: Tensor, drawn: Tensor, patches: Tensor, at: Look
@@ -178,7 +184,11 @@ class SceneNetwork(Tokens):
             nn.init.normal_(head.weight, std=cfg.spread_init_std)
             nn.init.zeros_(head.bias)
         self.heads = event_heads(cfg, cfg.events)
-        omega = frequencies(d // cfg.heads // 8, cfg.rope_periods)
+        # As the heads for the contacts. No state is more likely than another at first.
+        self.feet = nn.Sequential(
+            nn.Linear(d, HEAD), nn.SiLU(), zeros(nn.Linear(HEAD, 2 * 3))
+        )
+        omega = frequencies(d // cfg.heads // 8, cfg.image_rope_base)
         self.register_buffer("omega", omega, persistent=False)
         self.register_buffer(
             "patches", phase(centres(cfg.features.grid), omega), persistent=False
@@ -270,13 +280,14 @@ class SceneNetwork(Tokens):
                 self.patches,
                 None if table is None else table[:, number],
             )
-        events: Events = self.heads(
-            x[:, : frames * objects].unflatten(1, (frames, objects))
-        )
+        tokens = x[:, : frames * objects].unflatten(1, (frames, objects))
+        events: Events = self.heads(tokens)
+        feet = self.feet(rms_norm(tokens[:, :, 1:])).unflatten(-1, (2, 3))
         x = self.normal(x, time)
         moving = x[:, : frames * objects].unflatten(1, (frames, objects))
         joints = self.player_spread(moving[:, :, 1:]).unflatten(-1, (JOINTS, 2))
         spread = torch.cat(
             (self.ball_spread(moving[:, :, :1]), joints.flatten(2, 3)), 2
         )
-        return Prediction(self.velocity(x, frames, objects), events, spread.float())
+        velocity = self.velocity(x, frames, objects)
+        return Prediction(velocity, events, spread.float(), feet.float())

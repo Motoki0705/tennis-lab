@@ -12,6 +12,7 @@ from src.tasks.mono_scene_fm.selfcorrect import network as e036
 from src.tasks.mono_scene_fm.selfcorrect.config import CONDITIONS
 from src.tasks.mono_scene_fm.selfcorrect.config import load as configured
 from src.tasks.mono_scene_fm.selfcorrect.geometry import Points
+from src.tasks.mono_scene_fm.selfcorrect.network import enter
 from src.tasks.mono_scene_fm.selfcorrect.objective import noise
 from tests.support.tasks.mono_scene_fm.rollout import lively, tiny
 from tests.support.tasks.mono_scene_fm.selfcorrect import (
@@ -74,8 +75,8 @@ def predict(network, state, history=None, video=None, redrawn=None, **options):
 
 
 def flat(prediction):
-    velocity, events, spread = prediction
-    return torch.cat([x.flatten(1) for x in (*velocity, *events, spread)], 1)
+    velocity, events, *others = prediction
+    return torch.cat([x.flatten(1) for x in (*velocity, *events, *others)], 1)
 
 
 def close(a, b):
@@ -87,6 +88,7 @@ def test_what_comes_out():
     assert found.spread.shape == (3, FRAMES, POINTS, 2)
     assert found.velocity.players.shape == (3, FRAMES, PLAYERS, 135)
     assert found.events.hitter.shape == (3, FRAMES, PLAYERS)
+    assert found.feet.shape == (3, FRAMES, PLAYERS, 2, 3)
 
 
 def test_scenes_with_and_without_an_estimate_are_as_if_alone():
@@ -102,7 +104,10 @@ def test_scenes_with_and_without_an_estimate_are_as_if_alone():
                 own = History((0,), history.values[[row]], one(history.points, row))
             alone = predict(network, one(state, i), own, s=times[[i]])
             part = type(together)(
-                one(together.velocity, i), one(together.events, i), together.spread[[i]]
+                one(together.velocity, i),
+                one(together.events, i),
+                together.spread[[i]],
+                together.feet[[i]],
             )
             close(part, alone)
 
@@ -238,9 +243,47 @@ def test_at_the_start_all_variances_are_close_to_one_and_not_the_same():
             assert values.abs().max() < 0.05
 
 
+def test_both_gates_open_by_a_tenth_at_every_time():
+    """The estimate goes into the tokens at once, and so does a drawing. Their shift and
+    scale are still zero, as is all of the other residuals."""
+    torch.manual_seed(0)
+    network = SceneNetwork(tiny())
+    for layer in network.layers:
+        assert torch.equal(layer.told, torch.full((96,), 0.1))
+    times = torch.randn(5, 96, generator=generator(1))
+    shift, scale, gate = network.layers[1].modulate_redrawn(times).chunk(3, -1)
+    assert torch.equal(gate, torch.full((5, 96), 0.1))
+    assert not shift.any() and not scale.any()
+    assert not network.layers[1].modulate(times).any()
+
+
+def test_the_estimate_comes_before_everything_else_in_a_layer(monkeypatch):
+    """Tokens plus a tenth of the embedding, for the ball and the players, and not for
+    what is the same at all times."""
+    torch.manual_seed(0)
+    network, state, history = SceneNetwork(tiny()), states(1), estimates([0])
+    told = network.geometry(history.values).flatten(1, 2)
+    entered: list[torch.Tensor] = []
+
+    def watched(x, part):
+        entered.append(x)
+        return enter(x, part)
+
+    monkeypatch.setattr("src.tasks.mono_scene_fm.rollout.network.enter", watched)
+    with torch.no_grad():
+        network.layers[0].modulate.bias.zero_()
+        predict(network, state, history)
+        tokens = network.embed(state, [0, 2])
+    expected = tokens.clone()
+    expected[:, : FRAMES * 3] += 0.1 * told
+    torch.testing.assert_close(entered[0].flatten(1, 2), expected[:, : FRAMES * 3])
+    torch.testing.assert_close(entered[1], expected)  # of the scene, after the video
+    assert torch.equal(expected[:, FRAMES * 3 :], tokens[:, FRAMES * 3 :])
+
+
 def test_the_number_of_parameters():
     """Beside E036's condition E: two more numbers of every point, a gate of every layer,
-    and the two heads of the variances."""
+    the two heads of the variances, and the one of the feet."""
 
     def count(network, names=None):
         return sum(
@@ -254,5 +297,7 @@ def test_the_number_of_parameters():
         earlier = e036.SceneNetwork(configured(CONDITIONS["e036-e"]))
     points, gates = 768 * 2 * (1 + 22), 6 * 768
     heads = (768 + 1) * 2 * (1 + 22)
-    assert count(network) == count(earlier) + points + gates + heads == 106_664_074
+    feet = (768 + 1) * 256 + (256 + 1) * 2 * 3
+    more = points + gates + heads + feet
+    assert count(network) == count(earlier) + more == 106_862_480
     assert count(network, names_behind(network, VISUAL)) == 13_573_824

@@ -52,13 +52,14 @@ from ..selfcorrect.timing import (
     training_views,
 )
 from ..training.data import Example, statistics
-from .config import Config, load
+from .config import Config, little, load
+from .gradients import pulls
 from .network import Block, SceneNetwork
-from .objective import Losses, losses
+from .objective import losses
 from .rope import BOUND, GridAttention, Keys, Look
 from .sampler import sample
 from .schedule import Draw, Kind, of_update, scored
-from .updater import BEHIND_A_DRAWING, Updater
+from .updater import Updater
 
 PARTS = ("quiet", "redraw", "main", "last", "loss", "backward", "optimizer")
 REPEATS = 4  # the first one of them also gets its memory
@@ -248,7 +249,7 @@ class Trial:
             torch.Generator(device=device).manual_seed(cfg.seed),
             grids,
             events,
-            cfg.visual_after + cfg.visual_warmup_updates,
+            cfg.visual_after,
         )
         self.spans = Spans(device)
         self.rows: list[Row] = []
@@ -287,12 +288,7 @@ class Trial:
                 grad_norm_before_clip=found["grad_norm_before_clip"],
                 loss=found["train"]["total"],
                 allocated_after=clock.memory,
-                **{
-                    k: found[k]
-                    for k in ("peak_allocated", "peak_reserved")
-                    if k in found
-                },
-            )
+            ) | {k: found[k] for k in ("peak_allocated", "peak_reserved") if k in found}
         if "too_large" in row:  # out of the exception, which keeps its tensors
             self.updater.optimizer.zero_grad()
             self.spans.pairs.clear()
@@ -303,79 +299,33 @@ class Trial:
         return row
 
 
-def groups_of(cfg: Config, found: Losses) -> dict[str, Tensor]:
-    """The loss of an update in parts, each as it counts."""
-    flight = ("velocity", "dynamics", "bounce", "contact", "floor")
-    sums: dict[str, Tensor] = {}
-    for x in found.scored:
-        t = x.terms
-        pixels = t["projection_ball"] + t["projection_pelvis"]
-        groups = dict(
-            velocity=t["ball"] + t["pelvis"] + t["root"] + t["body"] + t["static"],
-            projection=cfg.projection_weight * pixels,
-            fk=cfg.fk_weight * t["fk"],
-            likelihood=t["weighted_nll"],
-            contacts=t["weighted_heatmap"] + t["weighted_tte"],
-            hitter=t["weighted_hitter"],
-            reach=t["weighted_reach"],
-            flight=torch.stack([t[f"weighted_{name}"] for name in flight]).sum(),
-        )
-        draws = sum(y.weight for y in found.scored)
-        for name, value in groups.items():
-            sums[name] = sums.get(name, 0) + x.weight * value / draws
-    return sums
-
-
-def part_of(name: str) -> str:
-    """Which part of the network a parameter belongs to."""
-    parts = name.split(".")
-    if parts[0] in ("ball_out", "player_out", "static_out"):
-        return "velocity_heads"
-    if parts[0] in ("ball_spread", "player_spread"):
-        return "variance_heads"
-    if parts[0] == "heads":
-        return "contact_heads"
-    return "body" if BEHIND_A_DRAWING.isdisjoint(parts) else "drawing"
-
-
-def gradients_by_loss(
+def pulls_of(
     trial: Trial, fk: LimbFK, example: Example, case: str, events: EventTable
 ) -> Row:
-    """The norm of the gradient of every part of the loss, before the clip, in every part
-    of the network, for one draw without dropout.
+    """``gradients.pulls`` of a draw of this kind, without dropout.
 
-    The network here has made some updates from random features. So this tells which parts
-    are connected, and how to measure the rest after a training, and no weight of a loss.
+    The network here has made some updates from random features. So this tells that the
+    measurement works, what it takes, and no weight of a loss.
     """
-    cfg, updater = trial.cfg, trial.updater
+    cfg = trial.cfg
     example = trial.grids.of(example)
+    start = time.monotonic()
     found = losses(
         trial.network,
         fk,
         example,
-        updater.stats,
+        trial.updater.stats,
         plan_of(cfg, case, 1),
         torch.Generator(device=trial.device).manual_seed(cfg.seed),
         trial.grids,
         trial.grids.nothing,
         events.of(example),
         key=None,
+        recompute_from=0,
     )
-    names, weights = zip(*trial.network.named_parameters(), strict=True)
-    rows = {}
-    for group, value in groups_of(cfg, found).items():
-        squares: dict[str, float] = defaultdict(float)
-        if value.requires_grad:
-            grads = torch.autograd.grad(
-                value, weights, retain_graph=True, allow_unused=True
-            )
-            for name, grad in zip(names, grads, strict=True):
-                if grad is not None:
-                    squares[part_of(name)] += float(grad.double().square().sum())
-        rows[group] = dict(
-            value=float(value.detach()), norm={k: v**0.5 for k, v in squares.items()}
-        )
-    return dict(case=case, name=example.name, total=float(found.total.detach())) | rows
+    row = pulls(trial.network, found)
+    taken = time.monotonic() - start
+    return dict(case=case, name=example.name, seconds=taken) | row
 
 
 def fitted(cfg: Config, rows: Sequence[Row], plans: Sequence[Sequence[Draw]]) -> Row:
@@ -506,9 +456,7 @@ def time_updates(
         if r["way"] == "split" and r["item"] != "warmup" and r.get("repeat") != 0
     ]
     fit = fitted(cfg, [r for r, _ in counted], [p for _, p in counted])
-    gradients = [
-        gradients_by_loss(trial, fk, middle(views), case, events) for case in CASES
-    ]
+    gradients = [pulls_of(trial, fk, middle(views), case, events) for case in CASES]
     sampler = list(time_sampler(trial, fk, [middle(views), largest], stats.to(device)))
     return dict(
         config=cfg.record(),
@@ -576,16 +524,19 @@ def main() -> None:
     parser.add_argument("--updates", type=int, default=UPDATES, help="of every period")
     parser.add_argument("--repeats", type=int, default=REPEATS, help="of every case")
     parser.add_argument(
-        "--cpu", action="store_true", help="to try this, not to time it"
+        "--cpu", action="store_true", help="a little network, to try this"
     )
     args = parser.parse_args()
     from ..allmatch.data import AllMatch
     from ..scripts.flow import gpu_device
 
-    device = torch.device("cpu") if args.cpu else gpu_device()
-    cfg = load()
+    device, cfg = torch.device("cpu"), load()
+    if args.cpu:
+        cfg = little(cfg)
+    else:
+        device = gpu_device()
     source = AllMatch(args.allmatch).source
-    events = EventTable(args.events, cfg.events.table_sha256, source.manifest_sha)
+    events = EventTable(args.events, cfg.contacts_sha256, source.manifest_sha)
     views = training_views(args.allmatch)
     stats = statistics(views)
     if args.longest is not None:

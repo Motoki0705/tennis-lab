@@ -1,8 +1,8 @@
 """What an update learns from: single steps, and two steps behind a prediction that has no
 loss, each of them on the estimate of the step before it.
 
-    quiet   predictions without a gradient: the estimates that some draws read, and the
-            heads of the rollouts
+    quiet   predictions without a gradient, from the video alone: the estimates that some
+            single steps read, and the heads of the rollouts
     main    for every draw one prediction with a loss
     last    the second one of the rollouts
 
@@ -55,12 +55,12 @@ from ..training.data import Example
 from .config import Config
 from .geometry import History, history, on_image
 from .network import Prediction, SceneNetwork
-from .schedule import Draw, flow_time, scored
+from .schedule import Draw, flow_time, role, scored
 from .uncertainty import Nll, bounded, nll
 
 Group = TypeVar("Group", Scene, Points, Events)
-# For the log alone: a log variance beyond this share of its largest one counts as there.
-NEAR_LIMITS = 0.95
+# For the log alone: a log variance within this share of its range from one end is there.
+NEAR_LIMITS = 0.05
 
 
 class Redraw(Protocol):
@@ -80,10 +80,6 @@ def rows_of(group: Group, rows: Sequence[int]) -> Group:
     return type(group)(*(x[list(rows)] for x in group))
 
 
-def joined(groups: Sequence[Group]) -> Group:
-    return type(groups[0])(*map(torch.cat, zip(*groups, strict=True)))
-
-
 class Ends(NamedTuple):
     """The ends of N paths as a prediction sees them. Nothing here has a gradient."""
 
@@ -100,16 +96,6 @@ class Ends(NamedTuple):
             rows_of(self.points, rows),
             self.spread[list(rows)],
             rows_of(self.events, rows),
-        )
-
-    @classmethod
-    def joined(cls, parts: Sequence[Ends]) -> Ends:
-        return cls(
-            joined([x.normal for x in parts]),
-            joined([x.metres for x in parts]),
-            joined([x.points for x in parts]),
-            torch.cat([x.spread for x in parts]),
-            joined([x.events for x in parts]),
         )
 
     def drawn(
@@ -271,14 +257,29 @@ def spread_terms(
     apart = cfg.nll_mean == "ball_and_joints"
     terms["nll"] = ball.total + body.total if apart else together.total
     terms["weighted_nll"] = cfg.nll_weight * terms["nll"]
-    with torch.no_grad():
-        logs, count = bounded(spread, limits), valid.sum((0, 1)).clamp_min(1)
-        level = (logs * valid).sum((0, 1)) / count
-        ended = ((logs.abs() > NEAR_LIMITS * limits[1]) & valid).sum((0, 1)) / count
-    for i, name in enumerate(("image", "depth")):
-        terms[f"log_variance_{name}"] = level[i]
-        terms[f"at_limits_{name}_fraction"] = ended[i]
-    return terms
+    return terms | spread_levels(bounded(spread.detach(), limits), valid, limits)
+
+
+def spread_levels(
+    logs: Tensor, valid: Tensor, limits: tuple[float, float]
+) -> dict[str, Tensor]:
+    """For the log: the mean log variance, and how many are at either end of the range."""
+    low, high = limits
+    edge = NEAR_LIMITS * (high - low)
+    found = {}
+    for part, which in (("ball", slice(0, 1)), ("joints", slice(1, None))):
+        here, there = logs[:, which], valid[:, which]
+        count = there.sum((0, 1)).clamp_min(1)
+        rows = dict(
+            log_variance=here,
+            lowest_fraction=here < low + edge,
+            highest_fraction=here > high - edge,
+        )
+        for name, row in rows.items():
+            image, depth = ((row * there).sum((0, 1)) / count).unbind()
+            found[f"{name}_image_{part}"] = image
+            found[f"{name}_depth_{part}"] = depth
+    return found
 
 
 class Scored(NamedTuple):
@@ -340,115 +341,98 @@ def losses(
         torch.manual_seed(seed_of(cfg, key, part))
         return [draws[i].kept[number] for i in rows]
 
-    def quiet(steps: Mapping[int, int], read: Ends | None) -> dict[int, Ends]:
-        """By draw, from its state on the path to the teacher at this step."""
-        rows, seen = list(steps), None
-        if read is not None:
-            start = nowhere(read.points)
-            seen = history(range(len(rows)), read.points, start, read.spread)
-        s = passes.times(list(steps.values()))
-        with torch.no_grad():
-            state = mixed(take(eps, rows), take(taught, rows), s)
-            found = passes.ends(*passes(state, list(steps.values()), seen))
-        return {i: found.of([row]) for row, i in enumerate(rows)}
-
-    # First what nobody has to wait for: estimates for a draw that reads one, and heads.
-    begin = {}
-    for i, d in enumerate(draws):
-        if d.history:
-            same = d.kind == "basic" and cfg.basic_history_from == "same"
-            begin[i] = d.step if same else d.step - 1
-        elif d.kind == "rollout":
-            begin[i] = d.step
-    before = quiet(begin, None) if begin else {}
-    aware = {
-        i: d.step for i, d in enumerate(draws) if d.kind == "rollout" and d.history
+    # What comes before a state, from the video alone: the step before a single one, and
+    # the head of a rollout. ``row`` finds the estimate of a draw among them.
+    heads = [i for i, d in enumerate(draws) if d.kind == "rollout"]
+    begin = {
+        i: d.step - d.history
+        for i, d in enumerate(draws)
+        if d.history or d.kind == "rollout"
     }
-    if aware:
-        before |= quiet(aware, Ends.joined([before[i] for i in aware]))
+    row = {i: number for number, i in enumerate(begin)}
+    quiet, read = None, None
+    if begin:
+        at = list(begin.values())
+        with torch.no_grad():
+            state = mixed(
+                take(eps, list(row)), take(taught, list(row)), passes.times(at)
+            )
+            quiet = passes.ends(*passes(state, at, None))
     mark("quiet")
     pictures = {
-        i: before[i].drawn(0, redraw, clip, frames)
+        i: quiet.drawn(row[i], redraw, clip, frames)
         for i, d in enumerate(draws)
-        if d.visual
+        if d.visual and quiet is not None
     }
     mark("redraw")
 
-    heads = [i for i, d in enumerate(draws) if d.kind == "rollout"]
     steps = [scored(d, cfg)[0] for d in draws]
     end = Scene(*(x.clone() for x in taught))
-    for i in heads:
-        for x, seen_end in zip(end, before[i].normal, strict=True):
-            x[i] = seen_end[0]
-    s = passes.times(steps)
-    state = mixed(eps, end, s)
-    read = None
-    rows = sorted(before)
-    if rows:
-        held = Ends.joined([before[i] for i in rows])
-        start = nowhere(held.points)
-        for row, i in enumerate(rows):
-            if i in heads:  # The displacements begin there, drawn or not.
-                for x, new in zip(start, held.points, strict=True):
-                    x[row] = new[row]
-        read = history(rows, held.points, start, held.spread)
+    if quiet is not None:
+        start = nowhere(quiet.points)
+        for i in heads:
+            for x, seen in zip(end, quiet.normal, strict=True):
+                x[i] = seen[row[i]]
+            # The displacements begin there, drawn or not.
+            for x, seen in zip(start, quiet.points, strict=True):
+                x[row[i]] = seen[row[i]]
+        read = history(list(row), quiet.points, start, quiet.spread)
+    state = mixed(eps, end, passes.times(steps))
     kept = dropping("main", range(len(draws)), 0)
     first, clean = passes(state, steps, read, pictures, kept)
     mark("main")
 
     def loss(
-        found: Prediction, clean: Scene, state: Scene, row: int, i: int, number: int
+        found: Prediction, clean: Scene, state: Scene, k: int, i: int, number: int
     ) -> Scored:
+        """Of row ``k`` of a pass, which is the step ``number`` of the draw ``i``."""
         every = scored(draws[i], cfg)
         time = flow_time(every[number], cfg)
-        one = [row]
         corrected = correcting(
-            take(state, one), take(taught, [i]), passes.times([every[number]])
+            take(state, [k]), take(taught, [i]), passes.times([every[number]])
         )
-        ahead = Scene(*(x[row] for x in clean))
+        ahead = Scene(*(x[k] for x in clean))
         terms: dict[str, Tensor] = scene_loss(
             cfg,
             fk,
             clip,
             teacher,
             (
-                Scene(*(x[row] for x in found.velocity)),
+                Scene(*(x[k] for x in found.velocity)),
                 Scene(*(x[0] for x in corrected)),
             ),
             ahead,
-            Shares(reach=time, flight=2 * time**2),
-            Events(*(x[row] for x in found.events)),
+            Shares(reach=time, flight=time),
+            Events(*(x[k] for x in found.events)),
             targets,
         )
         metres = clip.stats.decode(ahead)
-        terms |= spread_terms(cfg, fk, clip, metres, found.spread[row], truth)
+        terms |= spread_terms(cfg, fk, clip, metres, found.spread[k], truth)
         terms["total"] = terms["total"] + terms["weighted_nll"]
         return Scored(draws[i], every[number], 1 / len(every), terms)
 
     found = [loss(first, clean, state, i, i, 0) for i in range(len(draws))]
-    if later := [i for i in heads if len(scored(draws[i], cfg)) == 2]:
+    later = [i for i in heads if len(scored(draws[i], cfg)) == 2]
+    if later and quiet is not None:
         state = stepped(take(state, later), take(first.velocity, later), cfg.steps)
-        seen = passes.ends(first, clean).of(later)
-        start = joined([before[i].points for i in later])
-        read = history(range(len(later)), seen.points, start, seen.spread)
+        now = passes.ends(first, clean).of(later)
+        start = rows_of(quiet.points, [row[i] for i in later])
+        read = history(range(len(later)), now.points, start, now.spread)
+        steps = [scored(draws[i], cfg)[1] for i in later]
         kept = dropping("last", later, 1)
-        second, clean = passes(
-            state, [scored(draws[i], cfg)[1] for i in later], read, None, kept
-        )
+        second, clean = passes(state, steps, read, None, kept)
         mark("last")
-        found += [loss(second, clean, state, row, i, 1) for row, i in enumerate(later)]
+        found += [loss(second, clean, state, k, i, 1) for k, i in enumerate(later)]
     total = torch.stack([x.weight * x.terms["total"] for x in found]).sum() / len(draws)
     mark("loss")
     return Losses(total, found, targets.counts(), dict(passes.calls))
 
 
 def described(found: Losses) -> dict[str, Tensor]:
-    """Means for the log: of every kind of draw, and of each step of the rollouts."""
+    """Means for the log, by what the predictions have begun with, see ``role``."""
     groups: dict[str, list[dict[str, Tensor]]] = {}
     for x in found.scored:
-        behind = x.step - x.draw.step  # the head
-        name = f"rollout_{behind}" if x.draw.kind == "rollout" else x.draw.kind
-        groups.setdefault(name, []).append(x.terms)
+        groups.setdefault(role(x.draw, x.step), []).append(x.terms)
     return {"total": found.total} | {
         f"{name}/{key}": torch.stack([terms[key] for terms in rows]).mean()
         for name, rows in groups.items()

@@ -16,6 +16,7 @@ from src.tasks.mono_scene_fm.rollout.objective import (
     losses,
     mixed,
     seed_of,
+    spread_levels,
 )
 from src.tasks.mono_scene_fm.rollout.uncertainty import bounded
 from src.tasks.mono_scene_fm.selfcorrect.geometry import points
@@ -150,6 +151,16 @@ def test_the_head_is_as_in_the_sampler():
     assert found.calls == dict(without_gradient=2, with_gradient=3, passes=3)
 
 
+@pytest.mark.parametrize("visual", [False, True])
+@pytest.mark.parametrize("t, calls", [(1, 3), (14, 3), (15, 2)])
+def test_a_rollout_makes_no_call_before_its_head(t, calls, visual):
+    network = lively()
+    seen = watch(network)
+    one_update(network, [draw("rollout", t, visual=visual)])
+    assert len(seen) == calls
+    assert seen[0].history is None and not seen[0].redrawn
+
+
 def test_what_every_step_reads_of_the_one_before_it():
     """Displacements begin at the head of a rollout, and nowhere for a single step."""
     network = lively()
@@ -220,24 +231,17 @@ def test_a_drawing_is_read_once_and_changes_nothing_else_that_is_read():
     torch.testing.assert_close(renderer.scenes[0].ball, metres.ball[0])
 
 
-@pytest.mark.parametrize(
-    "changes, kind, steps, reads",
-    [
-        (dict(basic_history_from="same"), "basic", [[7], [7]], [None, (0,)]),
-        (
-            dict(rollout_history="before"),
-            "rollout",
-            [[6], [7], [8], [9]],
-            [None, (0,), (0,), (0,)],
-        ),
-    ],
-)
-def test_the_other_ways_to_get_a_history(changes, kind, steps, reads):
-    network = lively(tiny(**changes))
-    calls = watch(network)
-    one_update(network, [draw(kind, 7, history=True)])
-    assert [(x.s * K + 1).tolist() for x in calls] == steps
-    assert [x.history and x.read.rows for x in calls] == reads
+def test_an_estimate_changes_what_a_single_step_reads_and_not_where_it_begins():
+    """In a rollout the same estimate is in the state and in what is read."""
+    states = {}
+    for history in (False, True):
+        network = lively()
+        calls = watch(network)
+        one_update(network, [draw("basic", 7, history=history)])
+        states[history] = calls[-1].state
+        steps = [round(float(x.s[0]) * K) + 1 for x in calls]
+        assert steps == ([6, 7] if history else [7])
+    assert all(torch.equal(a, b) for a, b in zip(*states.values(), strict=True))
 
 
 def test_the_likelihood_reaches_both_heads_and_the_body():
@@ -292,7 +296,7 @@ def test_the_terms_of_a_loss_and_how_they_count_at_their_time():
         reach = cfg.events.reach_weight * time
         assert terms["weighted_reach"] == pytest.approx(reach * terms["reach"])
         for name in ("velocity", "dynamics", "bounce", "contact", "floor"):
-            weight = getattr(cfg.physics, f"{name}_weight") * 2 * time**2
+            weight = getattr(cfg.physics, f"{name}_weight") * time
             assert terms[f"weighted_{name}"] == pytest.approx(weight * terms[name])
         assert terms["heatmap"] > 0
         assert terms["weighted_heatmap"] == pytest.approx(0.036 * terms["heatmap"])
@@ -353,14 +357,31 @@ def test_the_likelihood_of_a_known_error():
     error = (metres.ball[0, :, 1] - truth.ball[:, 1])[TEACHER.weights.ball > 0]
     expected = (error.square() / 4 + math.log(4)).mean() / 2
     torch.testing.assert_close(terms["nll_depth_ball"], expected, rtol=1e-3, atol=1e-4)
-    assert float(terms["log_variance_image"]) == pytest.approx(math.log(4), rel=1e-4)
-    assert not terms["at_limits_depth_fraction"]
-    with torch.no_grad():
-        network.ball_spread.bias.fill_(12.0)
-    terms = one_update(network, [draw("first", 1)]).scored[0].terms
-    share = 6 / (6 + 7 * 4 * 22)
-    assert float(terms["at_limits_depth_fraction"]) == pytest.approx(share, rel=1e-4)
+    for name in ("image_ball", "depth_joints"):
+        level = float(terms[f"log_variance_{name}"])
+        assert level == pytest.approx(math.log(4), rel=1e-4)
     assert cfg.nll_mean == "points"
+
+
+def test_how_many_variances_are_near_an_end_of_their_range():
+    """Within a twentieth of it: 2 log 64 / 20 = 0.416."""
+    limit = math.log(64)
+    logs = torch.zeros(4, 3, 2)
+    logs[0, 0] = torch.tensor([-limit + 0.41, limit - 0.41])
+    logs[1, 0] = torch.tensor([-limit + 0.42, limit - 0.42])
+    logs[:2, 1:, 1] = -limit
+    valid = torch.ones_like(logs, dtype=torch.bool)
+    valid[3, 0] = False
+    levels = spread_levels(logs, valid, (-limit, limit))
+    assert {k: float(v) for k, v in levels.items() if "fraction" in k and v > 0} == (
+        pytest.approx(
+            dict(
+                lowest_fraction_image_ball=1 / 3,
+                highest_fraction_depth_ball=1 / 3,
+                lowest_fraction_depth_joints=1 / 2,
+            )
+        )
+    )
 
 
 def test_dropout_has_numbers_of_its_own_in_every_pass():

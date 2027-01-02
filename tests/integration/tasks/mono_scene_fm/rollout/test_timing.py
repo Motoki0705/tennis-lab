@@ -88,16 +88,12 @@ def test_the_cases_have_the_passes_of_their_kind(timed):
     assert run["all"]["updates"] == 20 and run["with drawings"]["updates"] == 6
 
 
-def test_the_likelihood_and_the_velocity_reach_their_heads(timed):
-    for row in timed[0]["gradients"]:
-        groups = {k: v for k, v in row.items() if k not in ("case", "name", "total")}
-        values = sum(x["value"] for x in groups.values())
-        assert values == pytest.approx(row["total"], rel=1e-4)
-        likely, velocity = groups["likelihood"]["norm"], groups["velocity"]["norm"]
-        assert likely["variance_heads"] > 0 and likely["velocity_heads"] > 0
-        assert likely["body"] > 0 and velocity["velocity_heads"] > 0
-        assert "variance_heads" not in velocity
-        assert ("drawing" in velocity) == (row["case"] == "rollout_with_drawing")
+def test_the_likelihood_and_the_velocity_pull_at_the_layers(timed):
+    rows = timed[0]["gradients"]
+    assert [row["case"] for row in rows] == list(CASES)
+    for row in rows:
+        assert row["base"]["norm"] > 0 and row["terms"]["nll"]["norm"] > 0
+        assert len(row["base"]["norm_by_step"]) == len(row["steps"])
 
 
 def test_both_ways_give_the_same_gradients():

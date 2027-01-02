@@ -38,6 +38,7 @@ class Step(NamedTuple):
     projected: Tensor
     log_variance: Tensor
     events: Events
+    feet: Tensor  # F,P,2,3: scores, see ``Prediction``
     read: bool  # the step before it
     redrawn: bool  # also as a drawing
     draws: bool  # the next step gets one
@@ -98,6 +99,7 @@ def sample(
                     projected.cpu(),
                     ends.spread[0].cpu(),
                     Events(*(x[0].cpu() for x in ends.events)),
+                    prediction.feet[0].cpu(),
                     read=before is not None,
                     redrawn=bool(picture),
                     draws=t in drawing,

@@ -10,7 +10,12 @@ import torch
 from src.tasks.mono_scene_fm.rollout.config import load
 from src.tasks.mono_scene_fm.rollout.run import Learner
 from src.tasks.mono_scene_fm.rollout.schedule import of_update
-from src.tasks.mono_scene_fm.rollout.updater import Updater, parts_of, visual_rate
+from src.tasks.mono_scene_fm.rollout.updater import (
+    Updater,
+    body_rate,
+    parts_of,
+    visual_rate,
+)
 from src.tasks.mono_scene_fm.selfcorrect.data import FLIPPED
 from src.tasks.mono_scene_fm.selfcorrect.run import Condition, Parts, train
 from src.tasks.mono_scene_fm.training.data import Dataset
@@ -50,16 +55,18 @@ def updater(cfg, done=0) -> Updater:
     )
 
 
-def test_the_rate_behind_a_drawing():
-    """Up in 500 updates from the first one that may draw, and down to zero."""
+def test_the_rates():
+    """Up in 1,000 updates, down to a tenth until the drawings begin, and even then. What
+    is behind a drawing has its own rate from the first one that may be drawn."""
     cfg = load()
-    rate = partial(visual_rate, cfg)
-    assert rate(0) == rate(39_999) == 0
-    assert rate(40_000) == pytest.approx(2e-4 / 500)
-    assert rate(40_249) == pytest.approx(1e-4)
-    assert rate(40_499) == pytest.approx(2e-4)
-    assert rate(45_249) == pytest.approx(1e-4)  # half of the way of the cosine
-    assert rate(49_999) == pytest.approx(0, abs=1e-12)
+    body, visual = partial(body_rate, cfg), partial(visual_rate, cfg)
+    assert body(0) == pytest.approx(2e-4 / 1000)
+    assert body(999) == pytest.approx(2e-4)
+    assert body(20_499) == pytest.approx(1.1e-4)  # in the middle of the cosine
+    assert body(39_999) == pytest.approx(2e-5)
+    assert body(40_000) == body(49_999) == pytest.approx(2e-5)
+    assert visual(39_999) == 0
+    assert visual(40_000) == visual(49_999) == pytest.approx(2e-4)
 
 
 def test_every_weight_is_in_one_part_of_the_optimizer():
@@ -73,8 +80,8 @@ def test_every_weight_is_in_one_part_of_the_optimizer():
 
 
 def test_what_only_a_drawing_reaches_stays_until_there_is_one():
-    """Neither a step nor the weight decay, and after it both parts move at their rates."""
-    # At the first update that may draw, both are in their warmup.
+    """Neither a step nor the weight decay. The states of the feet have no loss yet, so
+    they stay as well."""
     run = updater(tiny(visual_after=3, warmup_updates=2), done=2)
     behind = names_behind(run.network, VISUAL)
     before = parameters(run.network)
@@ -83,12 +90,13 @@ def test_what_only_a_drawing_reaches_stays_until_there_is_one():
     after = parameters(run.network)
     assert all(torch.equal(before[k], after[k]) for k in behind)
     changed = {k for k in before if not torch.equal(before[k], after[k])}
-    assert changed == before.keys() - behind
+    feet = {k for k in before if k.startswith("feet.")}
+    assert len(feet) == 4 and changed == before.keys() - behind - feet
     assert row["visual_learning_rate"] == 0 and not row["redrawn"]
     row = run.step(view, frames, plan=[draw("rollout", 3, visual=True)])
     last = parameters(run.network)
     assert all(not torch.equal(after[k], last[k]) for k in behind)
-    assert row["visual_learning_rate"] == pytest.approx(1e-4) and row["redrawn"]
+    assert row["visual_learning_rate"] == pytest.approx(2e-4) and row["redrawn"]
 
 
 def test_the_log_tells_the_kinds_the_places_and_the_calls():

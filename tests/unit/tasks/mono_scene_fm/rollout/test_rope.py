@@ -24,7 +24,7 @@ from src.tasks.mono_scene_fm.selfcorrect.network import Attention
 GRID = (4, 6)
 HEADS, EACH = 12, 16
 WIDTH, CHANNELS = HEADS * EACH, 10
-OMEGA = frequencies(EACH // 8, (2.0, 12.0))
+OMEGA = frequencies(EACH // 8, 10.0)
 SCENES, FRAMES, OBJECTS = 2, 4, 3
 
 
@@ -152,11 +152,15 @@ def test_pixels_in_patches():
     assert found[0].tolist() == [0.5, 0.5] and found[49].tolist() == [1.5, 1.5]
 
 
-def test_the_periods_are_from_2_to_96_patches_in_equal_ratios():
-    periods = 2 * math.pi / frequencies(8, (2.0, 96.0)).double()
-    assert periods[[0, -1]].tolist() == pytest.approx([2, 96])
-    ratios = periods[1:] / periods[:-1]
-    assert ratios.tolist() == pytest.approx([48 ** (1 / 7)] * 7)
+def test_the_frequencies_are_those_of_the_encoder():
+    """Base 10,000: with eight of them, each is 10 ** -0.5 of the one before it."""
+    found = frequencies(8, 10_000.0).double()
+    assert found[[0, 2, 4, 6]].tolist() == pytest.approx([1, 0.1, 0.01, 0.001])
+    assert found[1].item() == pytest.approx(0.1**0.5)
+    # One patch to the right and none down. X and Y take turns.
+    turned = phase(torch.tensor([1.0, 0]), found.float())
+    assert turned[:4].tolist() == pytest.approx([1, 0, 0.1**0.5, 0])
+    assert turned.shape == (16,)
 
 
 def test_the_heads_keep_the_sides_of_the_body_in_a_mirrored_view():

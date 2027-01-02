@@ -45,7 +45,6 @@ def tiny(**changes: Any) -> Config:
         updates=20,
         rollout_rise=(4, 8),
         visual_after=14,
-        visual_warmup_updates=2,
     )
     return Config.model_validate(cfg.model_dump() | small | changes)
 

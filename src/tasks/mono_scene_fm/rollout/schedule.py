@@ -3,9 +3,11 @@
 Step t of K begins at the flow time (t - 1) / K, in training as in the sampler.
 
     first     step 1 from pure noise, as the sampler begins. It reads the video alone
-    basic     a step on the straight path to the teacher, and some read an earlier estimate
-    rollout   its head at step t makes the state and the estimate for the one after it,
-              and has no loss itself. Up to two steps with a loss follow
+    basic     a later step on the straight path to the teacher. Some read the estimate of
+              the step before it, from the same noise on the same path
+    rollout   its head at step t, on that path as well, reads the video alone and makes the
+              state and the estimate for the step after it. It has no loss itself. Up to
+              two steps with a loss follow
 """
 
 from __future__ import annotations
@@ -30,7 +32,7 @@ class Draw(NamedTuple):
 
     kind: Kind
     step: int  # of a rollout that of its head, else the one with the loss
-    history: bool  # the first state is read with an estimate that was made for it
+    history: bool  # of a basic one: it reads an earlier estimate
     visual: bool  # the estimate of the head is drawn for the step after it
     kept: tuple[Kept, Kept]  # of the predictions with a loss
 
@@ -51,6 +53,13 @@ def scored(draw: Draw, cfg: Config) -> tuple[int, ...]:
     return tuple(t for t in (draw.step + 1, draw.step + 2) if t <= cfg.steps)
 
 
+def role(draw: Draw, step: int) -> str:
+    """What the prediction of this step has begun with, for the log and for tables."""
+    if draw.kind != "rollout":
+        return draw.kind + "_with_history" * draw.history
+    return f"rollout_{step - draw.step}" + "_drawn" * draw.visual
+
+
 def rolled(cfg: Config, number: int) -> float:
     """The share of the rollouts among the draws that are not the first step, at the
     update with this number. The first one is 1."""
@@ -65,9 +74,9 @@ def draws(cfg: Config, key: str, rollout: float, visual: float) -> list[Draw]:
     """
     rngs = {s: random.Random(f"{cfg.draws_of}:{cfg.seed}:{key}:{s}") for s in STREAMS}
 
-    def step(between: tuple[int, int], uniform: float) -> int:
-        low, high = between
-        return low + int(uniform * (high - low + 1))
+    def step(first: int, last: int, uniform: float) -> int:
+        """Each of them alike."""
+        return first + int(uniform * (last - first + 1))
 
     found = []
     for _ in range(cfg.draws):
@@ -76,11 +85,10 @@ def draws(cfg: Config, key: str, rollout: float, visual: float) -> list[Draw]:
         if kind < cfg.first:
             found.append(Draw("first", 1, False, False, kept))
         elif kind < cfg.first + (1 - cfg.first) * rollout:
-            t = step(cfg.rollout_steps, place)
-            earlier = cfg.rollout_history == "before" and t > 1
-            found.append(Draw("rollout", t, earlier, drawn < visual, kept))
+            t = step(1, cfg.steps - 1, place)
+            found.append(Draw("rollout", t, False, drawn < visual, kept))
         else:
-            t = step(cfg.basic_steps, place)
+            t = step(2, cfg.steps, place)
             found.append(Draw("basic", t, read < cfg.basic_history, False, kept))
     return found
 

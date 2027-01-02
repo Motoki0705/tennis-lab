@@ -50,13 +50,11 @@ JOINTS_OF_HEADS = tuple(
 BOUND = len(JOINTS_OF_HEADS)
 
 
-def frequencies(count: int, periods: tuple[float, float]) -> Tensor:
-    """Radians per patch, the same for x and y. The periods are patches, from the first
-    to the last one in equal ratios."""
-    shortest, longest = periods
-    steps = torch.linspace(0, 1, count, dtype=torch.float64)
-    found: Tensor = 2 * math.pi / (shortest * (longest / shortest) ** steps)
-    return found.float()
+def frequencies(count: int, base: float) -> Tensor:
+    """Radians per patch, the same for x and y: 1, and then less by equal ratios."""
+    steps = torch.arange(count, dtype=torch.float64) / count
+    found: Tensor = torch.pow(base, -steps).float()
+    return found
 
 
 def in_patches(uv: Tensor, grid: tuple[int, int]) -> Tensor:
@@ -90,7 +88,8 @@ class Look(NamedTuple):
         heads = place.shape[3]
 
         def by_head(x: Tensor) -> Tensor:
-            return to_grids(x.flatten(3)).unflatten(-1, (heads, -1)).movedim(-2, 1)
+            grids = to_grids(x.flatten(3)).unflatten(-1, (heads, -1))
+            return torch.movedim(grids, -2, 1)
 
         return cls(by_head(phase(place, omega)), by_head(valid[..., None]))
 
