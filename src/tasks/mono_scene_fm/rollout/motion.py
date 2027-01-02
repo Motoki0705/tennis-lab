@@ -47,7 +47,8 @@ class PlayerSettings(Strict):
 
     reach_delta: PositiveFloat  # m
     # The distance of the teacher is a target if the two flights around the shot meet,
-    # and if the triangulated wrist is where the body of the teacher has it. Metres.
+    # and if the triangulated wrist is where the body of the teacher has it. Metres. A
+    # serve has one flight, as no toss counts, and then only the wrist is compared.
     reach_ball_gap: PositiveFloat
     reach_wrist_gap: PositiveFloat
 
@@ -231,7 +232,7 @@ def reach_targets(
     wrong[list(known.estimated)] = True
     guessed = ((targets.fit[index] != 0).any(2) & wrong).any((1, 2))
     gap = torch.linalg.vector_norm(at.place[index, 0] - at.place[index, 1], dim=-1)
-    met = reach.sides.all(1) & ~guessed & (gap <= cfg.reach_ball_gap)
+    met = ~guessed & (~reach.sides.all(1) | (gap <= cfg.reach_ball_gap))
 
     def triangulated(name: str) -> Tensor:
         array = example.teacher[name][:, list(who)][:, :, list(COCO_WRISTS)]

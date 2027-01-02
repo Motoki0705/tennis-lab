@@ -67,7 +67,9 @@ class Rules(Strict):
     near: PositiveFloat  # a point touches the floor up to so far from it
     air: PositiveFloat  # a foot is in the air if all of its points are higher
     still: PositiveFloat  # a point that touches and is slower stays where it is
-    slide: PositiveFloat  # a foot slides if all of its points touch and are faster
+    # A foot slides if all of its points touch and are faster. None: no foot is said to
+    # slide, and one that looks like it is ``between``.
+    slide: PositiveFloat | None
     together: NonNegativeFloat  # and the cosine of each with their mean direction
     frames: PositiveInt  # of cam0, that a state lasts
     standing: PositiveInt  # frames behind the height of a player in a clip
@@ -135,7 +137,8 @@ def classify(soles: Vector, height: float, rules: Rules) -> tuple[Index, Mask]:
     states = np.full(soles.shape[:2], UNKNOWN)
     states[(above > rules.air).all(-1)] = AIR
     states[still.any(-1)] = STILL
-    states[(touch & along & (speed > rules.slide)).all(-1)] = SLIDING
+    if rules.slide is not None:
+        states[(touch & along & (speed > rules.slide)).all(-1)] = SLIDING
     return states, still
 
 
