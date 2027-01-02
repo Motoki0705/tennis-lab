@@ -44,6 +44,7 @@
 | [beginning.py](beginning.py) | A・B・D・E の学習の始めを、C の同じ更新と比べる |
 | [timing.py](timing.py) | 1 更新の部分ごとの時間と最大メモリ、`torch.compile` の有無 |
 
+新しい E（[rollout](../rollout/README.md)）も、ここの設定・ネットワーク・更新・学習の共通の親（`config.Common`・`network.Tokens`・`updater.BaseUpdater`・`run.BaseLearner`）を使う。
 描画と再エンコードは [redraw](../redraw/README.md)。データ・統計・損失の部品・教師は、これまでの
 [training](../training) と [allmatch](../allmatch) を使う。
 
