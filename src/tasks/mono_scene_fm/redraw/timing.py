@@ -35,6 +35,7 @@ from .bench import measure, run_items
 from .body import Bodies
 from .film import VERSION as FRAMES
 from .film import Film, Frames, restore
+from .marks import Marks
 from .raster import (
     HEIGHT,
     WIDTH,
@@ -322,13 +323,18 @@ class Bench:
             if first.requires_grad or not torch.equal(frames, before):
                 result["problems"].append(f"{name}: a gradient, or changed frames")
             del before, second
+            # Impossible contacts change no pixel. Certain ones are the most to draw.
+            draw = partial(self.redraw.draw, scene, camera, frames, slots)
+            event = torch.ones(len(frames), 3, device=self.device)
+            hitter = event.new_full((len(frames), sum(slots)), 1 / sum(slots))
+            if not torch.equal(draw(), draw(Marks(event * 0, hitter * 0))):
+                result["problems"].append(f"{name}: marks of impossible contacts")
             result[name] = dict(
                 frames=len(frames),
                 players=sum(slots),
                 shape=list(first.shape),
-                draw=measure(
-                    partial(self.redraw.draw, scene, camera, frames, slots), 2
-                ),
+                draw=measure(draw, 2),
+                draw_with_marks=measure(partial(draw, Marks(event, hitter)), 2),
                 total=measure(partial(self.redraw, scene, camera, frames, slots), 1),
             )
         return result

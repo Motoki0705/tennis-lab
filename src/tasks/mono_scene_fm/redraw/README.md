@@ -1,4 +1,4 @@
-# 予測した場面を映像へ描き直す（E035）
+# 予測した場面を映像へ描き直す（E035・E038）
 
 描いた映像を、凍結した V-JEPA 2.1 ViT-B/16 でもう一度読み、その特徴をモデルへ返す。
 
@@ -7,7 +7,9 @@
 | [flip.py](flip.py) | 左右反転。表・教師・画素と、反転した train の入力 `MirroredInputs` |
 | [body.py](body.py) | 選手の SMPL-X の全頂点。置き方は [evaluation/body.py](../evaluation/body.py) と同じ |
 | [raster.py](raster.py) | 画素ごとに一番手前の選手。`CudaRasterizer`（nvdiffrast）と `TorchRasterizer` |
-| [scene.py](scene.py) | `DrawnScene` と `Redraw`。色・不透明度・輪の値もここ |
+| [scene.py](scene.py) | `DrawnScene` と `Redraw`。選手の色・不透明度と球の輪の値もここ |
+| [marks.py](marks.py) | 予測したイベントの印と、打者の輪郭。`Marks` と、見た目の値 `LOOK` |
+| [samples.py](samples.py) | 印と輪郭の案を並べた 1 枚。合成のコートと体のモデルだけで描く |
 | [film.py](film.py) | 全視点の映像の可逆の版と、更新の順の先読み |
 | [windows.py](windows.py) | エンコーダーの窓の長さとずらしの比較 |
 | [bench.py](bench.py)・[timing.py](timing.py) | 項目ごとに JSON を残す計時。失敗した項目があっても次へ進み、最後に失敗で終わる |
@@ -26,6 +28,28 @@ grid = redraw(DrawnScene.of(scene, slots), Camera(K, R, t), frames, slots)
 - 重なった所は手前の選手だけ。球の輪は一番上に描き、輪の内側の画素は変えない。
 - 頂点が1つでもカメラから 0.5〜200 m の外にある選手は、その時刻だけ描かない。球も 0.5 m より手前なら描かない。
 - 画面の外の部分は切れる。値が有限でない、人数が `slots` と違う、形や型が違うときは例外で止まる。
+
+## イベントと打者
+
+```python
+marks = Marks.of(logits, hitter)  # 同じ予測の [T,3]（打球・バウンド・ネット）と [T,P] のスコア
+grid = redraw(DrawnScene.of(scene, slots), Camera(K, R, t), frames, slots, marks)
+```
+
+`marks` を渡さなければ、E035 と 1 画素も変わらない。確率が 0 の印も、画素を変えない。
+
+- **イベント**: 球の輪の外側に、種類ごとの場所と色で塗る。3 つが同時でも重ならない。球が輪を持たない時刻は描かない。
+- **打者**: `p_hit · q` に応じて、体の輪郭に線を引く。輪郭は、見えている所だけ。手前の選手に隠れた所と、その選手との境目には引かない。
+  どちらが手前かは、骨盤の奥行きで決める。
+- 濃さは確率に比例し、100 分の 1 の単位に丸める。しきい値もピークの抽出もない。球と球の輪の画素は、どちらも変えない。
+- 確率は予測から作る。教師を渡す引数はない。0〜1 を外れた値と、`p_hit` を掛けていない `q` は、例外で止まる。
+
+**見た目（`marks.LOOK`）はまだ決まっていない。** 案は次の 1 枚に並べる。E038 の設定では `undecided` に載せる。
+
+```bash
+.venv/bin/python -m src.tasks.mono_scene_fm.redraw.samples \
+    --checkpoints ckpt --output outputs/mono_scene_fm/redraw/marks.png
+```
 
 ## 特徴の版
 
