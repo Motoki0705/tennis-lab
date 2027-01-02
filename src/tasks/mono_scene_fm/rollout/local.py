@@ -36,7 +36,7 @@ from ..selfcorrect.timing import training_views
 from ..training.data import Example, statistics
 from ..training.runner import weights_finite
 from .config import load
-from .tables import open_tables
+from .tables import open_files, with_soles
 from .timing import CASES, Trial, by_case, plan_of, time_sampler
 
 VIEWS = "match_001-clip_063-cam1", "match_001-clip_045-cam1"  # the shortest two
@@ -76,9 +76,7 @@ def run(
     data = Views(inputs, frames=versions / FRAMES)
     source = Videos(data, videos, device)
     parts = job.parts_from(checkpoints, cache, source.film, device)
-    tables = open_tables(
-        cfg, events, feet, data.source.manifest_sha, checkpoints, parts.fk
-    )
+    tables = with_soles(open_files(cfg, events, feet, data.source.manifest_sha), checkpoints, parts.fk)
     rows = {example_key(row): row for row in data.source.rows}
     tables.require([rows[name] for name in VIEWS])
     views = []
@@ -128,10 +126,8 @@ def main() -> None:
     for name in (*names, "output"):
         parser.add_argument(f"--{name}", type=Path, required=True)
     args = parser.parse_args()
-    from ..scripts.flow import gpu_device
-
     with sdpa_kernel(job.BACKENDS):
-        found = run(**vars(args), device=gpu_device())
+        found = run(**vars(args), device=torch.device("cuda"))
     shown = ("cases", "sampler", "seconds")
     print(json.dumps({k: found[k] for k in shown}, indent=1), flush=True)
 

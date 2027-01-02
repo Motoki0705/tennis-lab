@@ -39,11 +39,18 @@ def same_noise(draws, frames, players, rng):
 
 
 def an_update(device, case, patch, exact):
-    """Of all losses with their gradients, without dropout: its numbers differ, too."""
+    """Of all losses with their gradients, without dropout: its numbers differ, too.
+    ``exact`` has FP32 everywhere. The features arrive at a GPU as BF16."""
     patch.setattr(objective, "noise", same_noise)
     if exact:
-        plain = torch.autocast(device.type, enabled=False)
+        plain, real = torch.autocast(device.type, enabled=False), objective.clip_of
+
+        def clip_of(*args):
+            clip = real(*args)
+            return clip._replace(features=clip.features.float())
+
         patch.setattr(objective.Passes, "autocast", lambda self: plain)
+        patch.setattr(objective, "clip_of", clip_of)
     network = lively().to(device)
     kind, step, history, visual = CASES[case]
     found = one_update(

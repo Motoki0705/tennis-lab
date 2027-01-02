@@ -1,14 +1,17 @@
 """The time of the run from its first updates, against a machine whose costs are known."""
 
+from functools import partial
 from itertools import islice
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
+from src.tasks.mono_scene_fm.selfcorrect.config import NAME
 from src.tasks.mono_scene_fm.selfcorrect.job import estimate
 from src.tasks.mono_scene_fm.selfcorrect.order import steps
 from src.tasks.mono_scene_fm.selfcorrect.schedule import draws_a_picture
+from src.tasks.mono_scene_fm.selfcorrect.study import Study
 from tests.support.tasks.mono_scene_fm.selfcorrect import tiny
 
 VIEWS, TIMED, BETWEEN = 40, 20, 0.004
@@ -67,8 +70,9 @@ def machine():
     films = [n * FRAME_BYTES for n in lengths]
     every = list(islice(steps(CFG, VIEWS), CFG.total))
     return SimpleNamespace(
-        data=data,
-        films=films,
+        estimate=partial(
+            estimate, Study(NAME), CFG, partial(steps, CFG, VIEWS), data, films
+        ),
         run=run,
         seconds=np.mean([seconds_of(views[s.view].frames, s.draws) for s in every]),
         bytes=np.mean([bytes_of(s) for s in every]),
@@ -78,7 +82,7 @@ def machine():
 
 def test_the_kinds_and_lengths_of_the_whole_run_count(machine):
     rows, seconds = machine.run(mb_per_s=1e6)
-    found = estimate(CFG, machine.data, machine.films, rows, seconds)
+    found = machine.estimate(rows, seconds)
     assert found["update_seconds"] == pytest.approx(machine.seconds + BETWEEN, rel=1e-6)
     # The first updates alone would be wrong by more than the margin of the check.
     share = found["redrawn_share"]
@@ -89,7 +93,7 @@ def test_the_kinds_and_lengths_of_the_whole_run_count(machine):
 
 def test_a_slow_disk_decides(machine):
     rows, seconds = machine.run(mb_per_s=80)
-    found = estimate(CFG, machine.data, machine.films, rows, seconds)
+    found = machine.estimate(rows, seconds)
     assert found["disk_bytes_per_update"] == pytest.approx(machine.bytes)
     assert found["read_mb_per_s"] == pytest.approx(80)
     expected = machine.bytes / 80e6
@@ -101,4 +105,4 @@ def test_reads_that_were_not_measured_are_no_estimate(machine):
     rows, seconds = machine.run(mb_per_s=80)
     still = [r | dict(read_bytes=0, read_busy_seconds=0.0) for r in rows]
     with pytest.raises(ValueError, match="No read"):
-        estimate(CFG, machine.data, machine.films, still, seconds)
+        machine.estimate(still, seconds)

@@ -51,7 +51,7 @@ from .config import NAME, Config, PlayerWeights, little, load
 from .network import SceneNetwork
 from .objective import Losses, Scored, losses
 from .schedule import draws, flow_time, role, rolled
-from .tables import Tables, open_tables
+from .tables import Tables, open_files, with_soles
 
 # Losses that count the flow time, so that they are measured with it.
 TIMED = {"reach", "velocity", "dynamics", "bounce", "contact", "floor"} | {
@@ -307,9 +307,7 @@ def main() -> None:
         device = gpu_device()
     number = cfg.visual_after if args.number is None else args.number
     fk = LimbFK(args.ckpt).to(device)
-    tables = open_tables(
-        cfg, args.events, args.feet, source.manifest_sha, args.ckpt, fk
-    )
+    tables = with_soles(open_files(cfg, args.events, args.feet, source.manifest_sha), args.ckpt, fk)
     tables.require(rows)
     data = AllMatch(args.root, source)
     if unread := [row for row in rows if not grid_file(args.cache, row).is_file()]:

@@ -9,8 +9,10 @@ import pytest
 from pydantic import ValidationError
 
 from src.tasks.mono_scene_fm.redraw.marks import LOOK
-from src.tasks.mono_scene_fm.rollout.config import Config, load
+from src.tasks.mono_scene_fm.rollout.config import PILOT, Config, load
 from src.tasks.mono_scene_fm.rollout.run import Learner
+from src.tasks.mono_scene_fm.rollout.schedule import of_update
+from src.tasks.mono_scene_fm.rollout.updater import body_rate
 from src.tasks.mono_scene_fm.selfcorrect.config import CONDITIONS
 from src.tasks.mono_scene_fm.selfcorrect.config import load as earlier
 from src.tasks.mono_scene_fm.selfcorrect.run import Condition, Parts, train
@@ -38,6 +40,25 @@ def test_what_the_issue_has_fixed():
     events = cfg.events
     assert (events.sigma, events.tte_window, events.tte_scale) == (0.04, 0.3, 0.1)
     assert events.reach == (0.35, 0.9)
+
+
+def test_the_pilot_is_the_first_part_of_the_run_at_an_even_rate():
+    """The weights of the losses are measured with what it has learned."""
+    run, pilot = load(), load(PILOT)
+    other = {k for k, v in pilot.record().items() if run.record()[k] != v}
+    assert other == {
+        *("name", "updates", "tuned_learning_rate"),
+        *("checkpoint_every", "validate_every"),
+    }
+    assert pilot.updates == 10_000 and pilot.checkpoint_every == 2500
+    assert [body_rate(pilot, done) for done in (999, 1000, 9999)] == [2e-4] * 3
+    for done in (0, 5000, 9999):
+        assert of_update(pilot, done) == of_update(run, done)
+        assert all(d.kind != "rollout" for d in of_update(pilot, done))
+    # It may begin with open weights, and the run may not.
+    pilot.require_decided()
+    with pytest.raises(ValueError, match="not decided"):
+        run.require_decided()
 
 
 def test_the_contacts_and_the_flight_are_those_of_e036():
@@ -101,7 +122,9 @@ def test_no_training_begins_with_open_values(tmp_path):
         (dict(undecided=("visual", "visual")), "twice"),
         (dict(heads=8), "Expected 12 heads"),
         (dict(rollout_rise=(8, 8)), "begin and stay"),
-        (dict(visual_after=20), "drawings at some time after it"),
+        (dict(visual_after=20), "e038-rollout: 20 updates"),
+        (dict(name="e038-pilot"), "e038-pilot: 20 updates"),
+        (dict(name="e038-pilot", rollout_rise=(19, 30)), "e038-pilot: 20 updates"),
         (dict(visual_after=2), "drawings at some time after it"),
         (dict(tuned_learning_rate=3e-4), "not faster"),
         (dict(largest_variance=1.0), "greater than 1"),

@@ -1,0 +1,8 @@
+{
+  "from": "e038.json",
+  "name": "e038-pilot",
+  "updates": 10000,
+  "tuned_learning_rate": 0.0002,
+  "checkpoint_every": 2500,
+  "validate_every": 2500
+}

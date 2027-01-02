@@ -59,7 +59,7 @@ from .objective import Redraw, losses
 from .rope import BOUND, GridAttention, Keys, Look
 from .sampler import sample
 from .schedule import Draw, Kind, of_update, scored
-from .tables import Tables, open_tables
+from .tables import Tables, open_files, with_soles
 from .updater import Updater
 
 PARTS = ("quiet", "redraw", "main", "last", "loss", "backward", "optimizer")
@@ -571,9 +571,7 @@ def main() -> None:
         device = gpu_device()
     source = AllMatch(args.allmatch).source
     fk = LimbFK(args.checkpoints).to(device)
-    tables = open_tables(
-        cfg, args.events, args.feet, source.manifest_sha, args.checkpoints, fk
-    )
+    tables = with_soles(open_files(cfg, args.events, args.feet, source.manifest_sha), args.checkpoints, fk)
     views = training_views(args.allmatch)
     stats = statistics(views)
     if args.longest is not None:

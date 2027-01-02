@@ -28,7 +28,7 @@ from src.tasks.mono_scene_fm.rollout.network import Prediction, SceneNetwork
 from src.tasks.mono_scene_fm.rollout.objective import Losses, losses
 from src.tasks.mono_scene_fm.rollout.run import Learner
 from src.tasks.mono_scene_fm.rollout.schedule import Draw, Kind
-from src.tasks.mono_scene_fm.rollout.tables import Tables
+from src.tasks.mono_scene_fm.rollout.tables import Files, Tables
 from src.tasks.mono_scene_fm.selfcorrect.data import FLIPPED
 from src.tasks.mono_scene_fm.selfcorrect.geometry import Camera, PhysicalScene, joints
 from src.tasks.mono_scene_fm.selfcorrect.order import Step
@@ -122,7 +122,7 @@ class EveryFoot(FootTable):
 
 
 def tables() -> Tables:
-    return Tables(EveryClip(), EveryFoot(), StickSoles())
+    return Tables(Files(EveryClip(), EveryFoot()), StickSoles())
 
 
 class MarkedRenderer(Renderer):

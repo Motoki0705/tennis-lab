@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Generic, TypeVar
 
 import numpy as np
 
@@ -20,10 +21,12 @@ from ..allmatch.inputs import occupied
 from ..features.inputs import Row
 from ..training.pinned import GB
 from ..training.saving import LAST
-from .config import CONDITIONS, SMOKE, Config, load
+from .config import CONDITIONS, SMOKE, Common, Config, load
 from .data import Views
 from .objective import RECOMPUTE_FROM
 from .score import OTHERS, REGISTERED, Sampler
+
+Settings = TypeVar("Settings", bound=Common)
 
 # Grids that are read ahead of the updates. They differ in size, and so do the seconds of
 # the updates. In a simulation of the run with a disk that is just as fast as it needs on
@@ -111,8 +114,8 @@ class RecordsOnly(RcloneArtifactStore):
 
 
 @dataclass(frozen=True)
-class Scope:
-    cfg: Config
+class Scope(Generic[Settings]):
+    cfg: Settings
     views: type[Views]
     # For the grids and all that is beside them. None: what the job has reserved for it.
     ram: int | None
@@ -121,7 +124,7 @@ class Scope:
     compare_longest: bool  # see ``compared``
 
 
-def scope_of(name: str) -> Scope:
+def scope_of(name: str) -> Scope[Config]:
     if name in CONDITIONS:
         cfg = load(CONDITIONS[name])
         return Scope(
