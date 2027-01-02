@@ -273,7 +273,6 @@ class Scorer:
         found: tuple[Row, Kept] = load(place, part, row["file"])
         return found
 
-    @torch.no_grad()
     def score(
         self, part: str, e: Example, record: Row, kept: Kept, reported: Collection[str]
     ) -> Row:
@@ -281,42 +280,49 @@ class Scorer:
         if record["slots"] != list(slots) or record["frames"] != e.frames:
             raise ValueError(f"{e.name}: generated for other players or times")
         clip = self.tables.contacts.clips[e.row["clip"]]
-        nodes, order = of_nodes(
-            self.fk, kept, truth_of(e, slots, self.fk, self.stats.mean, self.cpu)
-        )
-        kept = in_order(kept, order)
-        truth, scenes = self.body(e.target()), kept.scenes()
-        view: View | None = None
-        ends, said, same = {}, {}, {}
-        for name, path in record["conditions"].items():
-            last = path[-1]
-            if last not in same:  # a condition may be another one under a second name
-                scene = scene_of(one(scenes, last), self.stats, slots)
-                same[last] = of_end(e, clip, truth, scene, self.body)
-            ends[name], motion = same[last]
-            if name not in reported:
-                continue
-            if view is None:
-                view = View.of(self.cfg, self.fk, self.tables, e, self.stats, self.cpu)
-            said[name] = self.more(view, e, clip, kept, path, motion)
-        return dict(
-            set=part,
-            clip=e.row["clip"],
-            camera=e.row["camera"],
-            match=e.row["match"],
-            frames=e.frames,
-            file=e.row["file"],
-            record={
-                k: v for k, v in record.items() if k not in ("nodes", "conditions")
-            },
-            conditions=record["conditions"],
-            nodes=[
-                made | dict(errors=found, order=its.tolist())
-                for made, found, its in zip(record["nodes"], nodes, order, strict=True)
-            ],
-            ends=ends,
-            said=said,
-        )
+        with torch.no_grad():
+            nodes, order = of_nodes(
+                self.fk, kept, truth_of(e, slots, self.fk, self.stats.mean, self.cpu)
+            )
+            kept = in_order(kept, order)
+            truth, scenes = self.body(e.target()), kept.scenes()
+            view: View | None = None
+            ends, said, same = {}, {}, {}
+            for name, path in record["conditions"].items():
+                last = path[-1]
+                if (
+                    last not in same
+                ):  # a condition may be another one under a second name
+                    scene = scene_of(one(scenes, last), self.stats, slots)
+                    same[last] = of_end(e, clip, truth, scene, self.body)
+                ends[name], motion = same[last]
+                if name not in reported:
+                    continue
+                if view is None:
+                    view = View.of(
+                        self.cfg, self.fk, self.tables, e, self.stats, self.cpu
+                    )
+                said[name] = self.more(view, e, clip, kept, path, motion)
+            return dict(
+                set=part,
+                clip=e.row["clip"],
+                camera=e.row["camera"],
+                match=e.row["match"],
+                frames=e.frames,
+                file=e.row["file"],
+                record={
+                    k: v for k, v in record.items() if k not in ("nodes", "conditions")
+                },
+                conditions=record["conditions"],
+                nodes=[
+                    made | dict(errors=found, order=its.tolist())
+                    for made, found, its in zip(
+                        record["nodes"], nodes, order, strict=True
+                    )
+                ],
+                ends=ends,
+                said=said,
+            )
 
     def more(
         self,

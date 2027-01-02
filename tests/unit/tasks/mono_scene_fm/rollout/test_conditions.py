@@ -12,8 +12,9 @@ from src.tasks.mono_scene_fm.rollout.conditions import (
     to_report,
     tree,
 )
+from src.tasks.mono_scene_fm.rollout.sampler import Displacements
 
-RULE = "step-before"
+RULE: Displacements = "step-before"
 
 
 @pytest.mark.parametrize("rule", ["step-before", "last-start"])
@@ -33,7 +34,7 @@ def test_every_condition_goes_through_what_it_reads(rule):
 
 def test_only_the_steps_on_the_way_have_to_stay():
     nodes, _ = tree(to_choose(16, RULE), 16)
-    way = []
+    way: list[int] = []
     for i, node in enumerate(nodes):
         del way[node.number - 1 :]
         assert (way[-1] if way else None) == node.parent

@@ -53,7 +53,7 @@ class Choice(NamedTuple):
 
 def values(ends: Ends, drawn: Drawn, metric: str) -> np.ndarray:
     clips = ends[drawn]
-    found = np.array([clips[c][metric] for c in sorted(clips)], np.float64)
+    found: np.ndarray = np.array([clips[c][metric] for c in sorted(clips)], np.float64)
     if not (found > 0).all():
         raise ValueError(f"{metric}: a clip without an error")
     return found

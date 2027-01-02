@@ -361,12 +361,10 @@ def lasting(rows: Sequence[Row], clips: int) -> list[str]:
         def cell(
             row: Row, key: str, m: str = m, f: float = factor, d: int = digits
         ) -> str:
-            found = row["gains"].get(key)
-            return (
-                ABSENT
-                if found is None
-                else number(scaled(found[m], f), d, clips, sign=True)
-            )
+            text: str = ABSENT
+            if found := row["gains"].get(key):
+                text = number(scaled(found[m], f), d, clips, sign=True)
+            return text
 
         def share(row: Row, key: str, m: str = m) -> str:
             found = row["kept"].get(m, {}).get(key)
@@ -416,7 +414,8 @@ def lasting(rows: Sequence[Row], clips: int) -> list[str]:
 
 def main_rule(conditions: Mapping[str, Condition]) -> str:
     """That of the first one, see ``conditions``."""
-    return next(iter(conditions.values())).rule
+    rule: str = next(iter(conditions.values())).rule
+    return rule
 
 
 def result_of(scored: Scored) -> Row:

@@ -82,17 +82,19 @@ def conditions_of(
     wanted = dict(steps=(False, False), seeds=(True, True), report=(True, False))[stage]
     if (drawn is not None, second is not None) != wanted:
         raise ValueError(f"{stage}: not with these sets of drawings")
-    if stage == "steps":
-        return to_choose(steps, rule)
-    assert drawn is not None
-    if stage == "report":
-        return to_report(rule, drawn)
-    assert second is not None
-    return other_seeds(rule, drawn, second)
+    found: list[Condition]
+    if drawn is None:
+        found = to_choose(steps, rule)
+    elif second is None:
+        found = to_report(rule, drawn)
+    else:
+        found = other_seeds(rule, drawn, second)
+    return found
 
 
 def directories() -> Path:
-    return job.shared() / "data/mono_scene_fm/e038-generations"
+    shared: Path = job.shared()
+    return shared / "data/mono_scene_fm/e038-generations"
 
 
 def named(stage: str, identity: Row) -> str:

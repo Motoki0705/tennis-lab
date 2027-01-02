@@ -137,7 +137,6 @@ class Steps:
         found: Tensor = place.last.drawn(0, self.redraw, self.clip, self.pictures)
         return found
 
-    @torch.no_grad()
     def take(self, place: Place, read: Read | None, picture: Tensor | None) -> Place:
         """``picture`` is what ``drawing`` has given, if ``read`` asks for it."""
         t, steps = len(place.points) + 1, self.network.cfg.steps
@@ -151,9 +150,10 @@ class Steps:
             since = place.points[read.since - 1] if read.since else nowhere(now)
             seen = history([0], now, since, spread)
         pictures = {} if picture is None else {0: picture}
-        prediction, clean = self.passes(place.state, [t], seen, pictures)
-        ends = self.passes.ends(prediction, clean)
-        state = each(lambda x, v: x + v / steps, place.state, prediction.velocity)
+        with torch.no_grad():
+            prediction, clean = self.passes(place.state, [t], seen, pictures)
+            ends = self.passes.ends(prediction, clean)
+            state = each(lambda x, v: x + v / steps, place.state, prediction.velocity)
         return Place(state, (*place.points, ends.points), ends, prediction.feet[0])
 
     def told(self, place: Place, read: Read | None) -> Step:

@@ -178,7 +178,7 @@ def test_the_contacts_that_a_scene_shows():
     wrists = np.full((len(TIME), 4, 2, 3), 50.0)
     for slot, frame in ((1, SERVE), (2, RETURN)):
         wrists[:, slot] = path([frame])[0] + [0.6, 0, 0]
-    everyone = np.ones((len(TIME), 4), bool)
+    everyone: np.ndarray = np.ones((len(TIME), 4), bool)
     found = read_scene(TIME / RATE, ball, wrists, everyone)
     table = known()
     for kind, true in ((0, 2), (1, 2), (2, 0)):

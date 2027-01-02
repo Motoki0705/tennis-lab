@@ -45,7 +45,8 @@ def change(i, node, kept):
 @pytest.fixture(scope="module")
 def result():
     clips = {clip for views in VIEWS.values() for clip, _ in views}
-    own, sets = scorer(sorted(clips)), {}
+    own = scorer(sorted(clips))
+    sets: dict[str, list] = {}
     for part, views in VIEWS.items():
         sets[part] = []
         for clip, camera in views:

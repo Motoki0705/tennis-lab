@@ -18,7 +18,7 @@ from src.tasks.mono_scene_fm.rollout.generations import (
     statistics_in,
     walk,
 )
-from src.tasks.mono_scene_fm.rollout.sampler import Steps, sample
+from src.tasks.mono_scene_fm.rollout.sampler import Displacements, Steps, sample
 from src.tasks.mono_scene_fm.selfcorrect.objective import clip_of
 from src.tasks.mono_scene_fm.selfcorrect.run import Parts
 from tests.support.tasks.mono_scene_fm.rollout import (
@@ -37,7 +37,7 @@ from tests.support.tasks.mono_scene_fm.selfcorrect import (
     statistics_of,
 )
 
-RULE = "step-before"
+RULE: Displacements = "step-before"
 
 
 @pytest.mark.parametrize("rule", ["step-before", "last-start"])
