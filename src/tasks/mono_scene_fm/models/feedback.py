@@ -248,7 +248,9 @@ class LimbFK(nn.Module):
         ).items():
             self.register_buffer(name, tensor, persistent=False)
 
-    def _transforms(self, scene: Scene) -> Tensor:
+    def transforms(self, scene: Scene) -> Tensor:
+        """[F,P,23,4,4] of the joints around SMPL-X joint 0, before the scale, and last
+        the identity above it. On the court joint 0 is at the position of the player."""
         rest = self.template + torch.einsum(
             "pk,jck->pjc", scene.static[:, :10], self.dirs
         )
@@ -267,8 +269,8 @@ class LimbFK(nn.Module):
     def relative(self, scene: Scene) -> Tensor:
         """All 22 joints, in court axes relative to the pelvis (metres)."""
         # The final matrix is the identity parent of the root, not a joint.
-        return self._transforms(scene)[:, :, :22, :3, 3] * scene.static[:, None, 10:]
+        return self.transforms(scene)[:, :, :22, :3, 3] * scene.static[:, None, 10:]
 
     def forward(self, scene: Scene) -> Tensor:
-        relative = self._transforms(scene).index_select(2, self.limbs)[..., :3, 3]
+        relative = self.transforms(scene).index_select(2, self.limbs)[..., :3, 3]
         return relative * scene.static[:, None, 10:] + scene.players[..., None, :3]
