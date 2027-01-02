@@ -6,7 +6,7 @@ import pytest
 import torch
 
 from src.tasks.mono_scene_fm.models.state import Scene
-from src.tasks.mono_scene_fm.rollout import objective
+from src.tasks.mono_scene_fm.rollout import objective, terms
 from src.tasks.mono_scene_fm.rollout.timing import CASES
 from src.tasks.mono_scene_fm.selfcorrect.objective import noise
 from src.tasks.mono_scene_fm.training.saving import LOG
@@ -40,17 +40,17 @@ def same_noise(draws, frames, players, rng):
 
 def an_update(device, case, patch, exact):
     """Of all losses with their gradients, without dropout: its numbers differ, too.
-    ``exact`` has FP32 everywhere. The features arrive at a GPU as BF16."""
+    ``exact`` has FP32 everywhere. Only the features are rounded, as for the training."""
     patch.setattr(objective, "noise", same_noise)
     if exact:
-        plain, real = torch.autocast(device.type, enabled=False), objective.clip_of
+        plain, real = torch.autocast(device.type, enabled=False), terms.clip_of
 
         def clip_of(*args):
             clip = real(*args)
-            return clip._replace(features=clip.features.float())
+            return clip._replace(features=clip.features.bfloat16().float())
 
         patch.setattr(objective.Passes, "autocast", lambda self: plain)
-        patch.setattr(objective, "clip_of", clip_of)
+        patch.setattr(terms, "clip_of", clip_of)
     network = lively().to(device)
     kind, step, history, visual = CASES[case]
     found = one_update(
@@ -59,15 +59,15 @@ def an_update(device, case, patch, exact):
         device=device,
     )
     found.total.backward()
-    terms = [{k: float(v.detach()) for k, v in x.terms.items()} for x in found.scored]
-    return terms, {k: v.cpu() for k, v in gradients(network).items() if v is not None}
+    losses = [{k: float(v.detach()) for k, v in x.terms.items()} for x in found.scored]
+    return losses, {k: v.cpu() for k, v in gradients(network).items() if v is not None}
 
 
 @pytest.mark.parametrize("case", CASES)
 def test_the_losses_and_gradients_are_those_of_a_cpu(case, monkeypatch):
-    terms, grads = an_update(CPU, case, monkeypatch, exact=True)
+    losses, grads = an_update(CPU, case, monkeypatch, exact=True)
     there, found = an_update(GPU, case, monkeypatch, exact=True)
-    assert there == [pytest.approx(x, rel=SAME, abs=1e-5) for x in terms]
+    assert there == [pytest.approx(x, rel=SAME, abs=1e-5) for x in losses]
     assert found.keys() == grads.keys()
     size = torch.stack([g.norm() for g in grads.values()]).norm()
     for name, grad in grads.items():
@@ -77,9 +77,9 @@ def test_the_losses_and_gradients_are_those_of_a_cpu(case, monkeypatch):
 @pytest.mark.parametrize("case", CASES)
 def test_the_short_numbers_of_the_training_are_near_them(case, monkeypatch):
     with monkeypatch.context() as patch:
-        terms, _ = an_update(CPU, case, patch, exact=True)
+        losses, _ = an_update(CPU, case, patch, exact=True)
     there, found = an_update(GPU, case, monkeypatch, exact=False)
-    for x, y in zip(terms, there, strict=True):
+    for x, y in zip(losses, there, strict=True):
         assert y["total"] == pytest.approx(x["total"], rel=NEAR)
     assert all(g.isfinite().all() for g in found.values())
 
