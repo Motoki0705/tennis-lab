@@ -56,18 +56,24 @@ def test_the_pilot_is_the_first_part_of_the_run_at_an_even_rate():
         assert of_update(pilot, done) == of_update(run, done)
         assert all(d.kind != "rollout" for d in of_update(pilot, done))
     # It may begin with open weights, and the run may not.
-    pilot.require_decided()
+    still_open = dict(undecided=("nll_weight",))
+    pilot.model_copy(update=still_open).require_decided()
     with pytest.raises(ValueError, match="not decided"):
-        run.require_decided()
+        run.model_copy(update=still_open).require_decided()
 
 
 def test_the_contacts_and_the_flight_are_those_of_e036():
-    """All but the loss of the reach, which is another one."""
+    """All but the loss of the reach, which is another one, and all weights."""
+
+    def scales(part):
+        found = part.model_dump()
+        return {k: v for k, v in found.items() if not k.endswith("_weight")}
+
     last, cfg = earlier(CONDITIONS["e036-e"]), load()
-    assert last.events is not None and cfg.physics == last.physics
-    before = last.events.model_dump()
+    assert last.events is not None and scales(cfg.physics) == scales(last.physics)
+    before = scales(last.events)
     assert before.pop("reach_scale") and before.pop("one_side")
-    assert cfg.events.model_dump() == before
+    assert scales(cfg.events) == before
 
 
 def test_the_distances_that_were_measured_on_the_training_views():
@@ -94,12 +100,8 @@ def test_the_look_of_a_drawing_is_recorded_from_what_draws_it(monkeypatch):
 
 
 def test_no_training_begins_with_open_values(tmp_path):
-    cfg = load()
-    for name in (
-        *("nll_weight", "events.event_weight", "physics.floor_weight"),
-        *("feet.state_weight", "player_weights", "events.reach_weight"),
-    ):
-        assert name in cfg.undecided
+    open_ones = "nll_weight", "events.event_weight", "player_weights"
+    cfg = load().model_copy(update=dict(undecided=open_ones))
     parts = Parts(Sticks(), None, lambda rows: None, lambda x: x)
     root = tmp_path / "run"
     with pytest.raises(ValueError, match="cannot train, not decided: nll_weight"):

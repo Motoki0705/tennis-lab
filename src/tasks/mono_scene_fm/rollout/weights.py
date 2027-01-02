@@ -6,14 +6,27 @@ ratio to the basic ones equally, and none has more than ``MOST`` where it is act
 trained network gets right pulls at nothing. So no weight is above its limit, and none makes
 its loss larger than ``AT_START`` in the network that the run begins with. E036 had this
 last bound for the floor alone.
+
+    python -m src.tasks.mono_scene_fm.rollout.weights GRADIENTS_JSON [--write]
+
+shows what ``job.gradients`` has measured. With ``--write`` the weights go into the settings
+of the run, and nothing there is undecided any more.
 """
 
 from __future__ import annotations
 
+import argparse
+import json
+import re
 from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+from src.utils.io import load_json
 
 from ..features.inputs import Row
 from ..selfcorrect.weights import AT_START, share_out
+from .config import NAME, PATHS, PILOT, load
 from .gradients import percentiles, usable, weight_of
 
 HEADS = "heatmap", "tte", "hitter", "foot_state"
@@ -80,3 +93,66 @@ def by_loss(rows: Sequence[Row]) -> dict[str, Row]:
         about: Row = dict(draws=len(rows), active=len(active), left_out=left_out)
         found[name] = about | percentiles(active)
     return found
+
+
+def decided(config: Row, chosen: Row) -> Row:
+    """The file of the settings with these values in the place of all undecided ones."""
+    if set(chosen) != set(config["undecided"]):
+        raise ValueError("Expected a value for everything that is undecided, and no other")
+    found: Row = json.loads(json.dumps(config)) | dict(undecided=[])
+    for name, value in chosen.items():
+        *parts, last = name.split(".")
+        place: Any = found
+        for part in parts:
+            place = place[part]
+        if last not in place or value is None:
+            raise ValueError(f"{name}: {value} has no place in the settings")
+        place[last] = value
+    return found
+
+
+def as_text(config: Row) -> str:
+    """As the files in ``configs`` are written: a list stays on one line."""
+    text = json.dumps(config, indent=2, ensure_ascii=False)
+    lists = re.compile(r"\[\s+([^\[\]{}]*?)\s+\]")
+    return lists.sub(lambda m: f"[{' '.join(m[1].split())}]", text) + "\n"
+
+
+def as_table(found: Mapping[str, Row]) -> str:
+    lines = [
+        "| 項 | 係数 | 効いている例 | 比の P50 | 比の P95 | 決めた条件 | 始めの損失×係数 |",
+        "|---|---:|---:|---:|---:|---|---:|",
+    ]
+    for name, row in found.items():
+        usual, high = row.get("median", row.get("p50")), row.get("high", row.get("p95"))
+        limits = dict(by_start="始めの損失", at_limit="上限", capped="P95")
+        by = next((text for key, text in limits.items() if row.get(key)), "目標")
+        cells = [
+            f"{row['weight']:g}",
+            f"{row.get('active', row.get('used'))}/{row.get('rows', row.get('draws'))}",
+            *("–" if x is None else f"{x:.3g}" for x in (usual, high)),
+            by if usual is not None else "1 以下（例が少ない）",
+            f"{row['at_start']:.3g}",
+        ]
+        lines.append(f"| {name} | " + " | ".join(cells) + " |")
+    return "\n".join(lines)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("measured", type=Path, help="gradients.json of the pilot")
+    parser.add_argument("--write", action="store_true")
+    args = parser.parse_args()
+    report = load_json(args.measured)
+    if report["config"] != load(PILOT).record():
+        raise ValueError("The gradients were measured with other settings")
+    print(as_table(report["weights"]))
+    if args.write:
+        path = PATHS[NAME]
+        path.write_text(as_text(decided(load_json(path), report["settings"])))
+        load().require_decided()
+        print(f"{path}: {report['settings']}")
+
+
+if __name__ == "__main__":
+    main()

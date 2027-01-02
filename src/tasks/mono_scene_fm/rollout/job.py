@@ -8,7 +8,7 @@
               how hard every loss pulls in that pilot, the weights of the losses that the
               rule makes of it, and whether the network knows its errors, see ``weights``
               and ``calibration``
-    train     the run, with the check before it
+    train     the run, with the check before it. It begins when its settings are decided
 
 All train by ``selfcorrect.job``, see there. ``study`` has what differs for E038.
 """
@@ -49,7 +49,7 @@ from ..training.saving import LAST
 from .calibration import Calibration
 from .config import NAME, PILOT, TRIAL, Config
 from .gradients import LOOKS, RUN, at_the_start, from_checkpoint, measure, table
-from .study import KEPT, Study, kept_file
+from .study import Study, carry, kept_file
 from .tables import Tables
 from .timing import time_updates
 from .weights import by_loss, settings, weights
@@ -240,20 +240,23 @@ def measured(output: Path, run: str) -> None:
         end(output, reason)
 
 
+def trained(output: Path, study: Study, resume: str | None) -> None:
+    from ..scripts.flow import run_directory
+
+    here = run_directory()
+    if resume is not None:
+        carry(here.parent / resume, here)
+    with ExitStack() as resources:
+        job.training(output, study, resume, study, resources)
+
+
 def pilot(output: Path, resume: str | None) -> None:
     """No other training takes its weights: their settings are others, see
     ``selfcorrect.run.read``."""
     from ..scripts.flow import run_directory
 
-    here = run_directory()
-    if resume is not None:
-        (here / KEPT).mkdir()
-        for path in (here.parent / resume / KEPT).iterdir():
-            os.link(path, here / KEPT / path.name)
-    with ExitStack() as resources:
-        study = Study(PILOT)
-        job.training(output, study, resume, study, resources)
-    measured(output, here.name)
+    trained(output, Study(PILOT), resume)
+    measured(output, run_directory().name)
 
 
 def main() -> None:
@@ -274,9 +277,7 @@ def main() -> None:
     if args.stage == "gradients":
         measured(output, args.run)
         return
-    with ExitStack() as resources:
-        study = Study(NAME)
-        job.training(output, study, args.resume, study, resources)
+    trained(output, Study(NAME), args.resume)
 
 
 if __name__ == "__main__":

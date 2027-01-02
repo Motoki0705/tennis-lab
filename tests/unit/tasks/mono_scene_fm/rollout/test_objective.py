@@ -304,7 +304,8 @@ def test_the_terms_of_a_loss_and_how_they_count_at_their_time():
             weight = getattr(cfg.physics, f"{name}_weight") * time
             assert terms[f"weighted_{name}"] == pytest.approx(weight * terms[name])
         assert terms["heatmap"] > 0
-        assert terms["weighted_heatmap"] == pytest.approx(0.036 * terms["heatmap"])
+        weight = cfg.events.event_weight
+        assert terms["weighted_heatmap"] == pytest.approx(weight * terms["heatmap"])
         assert terms["weighted_nll"] == pytest.approx(0.01 * terms["nll"])
         state = terms["weighted_foot_state"]
         assert state == pytest.approx(cfg.feet.state_weight * terms["foot_state"])

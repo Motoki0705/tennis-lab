@@ -11,6 +11,7 @@ image are the mean over its two axes.
     gain             how much better the likelihood is, in nats per axis, than with the one
                      best variance of every step. 0 is no knowledge of which points are off
     fifths           of the points by their predicted variance, from the surest on
+    steps            the same for every step of the path alone
 """
 
 from __future__ import annotations
@@ -96,6 +97,14 @@ def described(found: Errors, limits: tuple[float, float]) -> Row:
     )
 
 
+def by_step(found: Errors, limits: tuple[float, float]) -> list[Row]:
+    return [
+        dict(step=int(s))
+        | described(Errors(*(x[found.step == s] for x in found)), limits)
+        for s in found.step.unique()
+    ]
+
+
 class Calibration:
     """Of many predictions, by what each has begun with, and of all together."""
 
@@ -109,8 +118,10 @@ class Calibration:
                 self.found[part, kind, begun].append(errors)
 
     def report(self) -> list[Row]:
-        return [
-            dict(part=part, kind=kind, begun=begun)
-            | described(Errors(*map(torch.cat, zip(*every, strict=True))), self.limits)
-            for (part, kind, begun), every in self.found.items()
-        ]
+        rows = []
+        for (part, kind, begun), every in self.found.items():
+            found = Errors(*map(torch.cat, zip(*every, strict=True)))
+            row: Row = dict(part=part, kind=kind, begun=begun)
+            row |= described(found, self.limits)
+            rows.append(row | dict(steps=by_step(found, self.limits)))
+        return rows
