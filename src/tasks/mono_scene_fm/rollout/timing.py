@@ -40,7 +40,6 @@ from ..features.inputs import Row
 from ..models.feedback import LimbFK
 from ..models.state import Statistics
 from ..models.transformer import rotate
-from ..selfcorrect.contacts import EventTable
 from ..selfcorrect.network import rms_norm
 from ..selfcorrect.objective import RECOMPUTE_FROM, clip_of
 from ..selfcorrect.order import steps
@@ -59,6 +58,7 @@ from .objective import losses
 from .rope import BOUND, GridAttention, Keys, Look
 from .sampler import sample
 from .schedule import Draw, Kind, of_update, scored
+from .tables import Tables, open_tables
 from .updater import Updater
 
 PARTS = ("quiet", "redraw", "main", "last", "loss", "backward", "optimizer")
@@ -234,7 +234,7 @@ class Trial:
         cfg: Config,
         fk: LimbFK,
         stats: Statistics,
-        events: EventTable,
+        tables: Tables,
         grids: RandomGrids,
         device: torch.device,
         save: Callable[[Row], None],
@@ -248,7 +248,7 @@ class Trial:
             stats.to(device),
             torch.Generator(device=device).manual_seed(cfg.seed),
             grids,
-            events,
+            tables,
             cfg.visual_after,
         )
         self.spans = Spans(device)
@@ -300,7 +300,7 @@ class Trial:
 
 
 def pulls_of(
-    trial: Trial, fk: LimbFK, example: Example, case: str, events: EventTable
+    trial: Trial, fk: LimbFK, example: Example, case: str, tables: Tables
 ) -> Row:
     """``gradients.pulls`` of a draw of this kind, without dropout.
 
@@ -319,7 +319,7 @@ def pulls_of(
         torch.Generator(device=trial.device).manual_seed(cfg.seed),
         trial.grids,
         trial.grids.nothing,
-        events.of(example),
+        tables,
         key=None,
         recompute_from=0,
     )
@@ -346,8 +346,8 @@ def fitted(cfg: Config, rows: Sequence[Row], plans: Sequence[Sequence[Draw]]) ->
 
 
 def over_the_run(cfg: Config, fit: Row, lengths: Sequence[int]) -> Row:
-    """Mean seconds of an update in every quarter of interest, and hours of them all. The
-    lengths are those of the views in the order of the run."""
+    """Mean seconds of an update in every part of the run. The lengths are those of the
+    views in the order of the run."""
     order = list(islice(steps(cfg, len(lengths), 0, of_update), cfg.total))
     x = np.array([work(cfg, lengths[step.view], step.draws) for step in order])
     rise, full = cfg.rollout_rise
@@ -406,7 +406,7 @@ def time_sampler(
 def time_updates(
     views: Sequence[Example],
     fk: LimbFK,
-    events: EventTable,
+    tables: Tables,
     device: torch.device,
     cfg: Config,
     stats: Statistics,
@@ -421,7 +421,7 @@ def time_updates(
     largest = max(views, key=lambda e: e.frames * (1 + players_of(e)))
     lengths = [e.frames for e in views]
     grids = RandomGrids(cfg, max(lengths), device)
-    trial = Trial(cfg, fk, stats, events, grids, device, save)
+    trial = Trial(cfg, fk, stats, tables, grids, device, save)
     plans: list[Sequence[Draw]] = []
 
     def update(view: Example, plan: Sequence[Draw], way: str, **about: Any) -> None:
@@ -430,7 +430,11 @@ def time_updates(
 
     # The very first update also sets up the GPU, so nothing counts it.
     update(middle(views), plan_of(cfg, "rollout", 1), "split", item="warmup")
-    for size, view in (("middle", middle(views)), ("largest", largest)):
+    for size, view in (
+        ("shortest", min(views, key=lambda e: e.frames)),
+        ("middle", middle(views)),
+        ("largest", largest),
+    ):
         for case in CASES:
             plan = plan_of(cfg, case, cfg.draws)
             for repeat in range(repeats):
@@ -456,7 +460,7 @@ def time_updates(
         if r["way"] == "split" and r["item"] != "warmup" and r.get("repeat") != 0
     ]
     fit = fitted(cfg, [r for r, _ in counted], [p for _, p in counted])
-    gradients = [pulls_of(trial, fk, middle(views), case, events) for case in CASES]
+    gradients = [pulls_of(trial, fk, middle(views), case, tables) for case in CASES]
     sampler = list(time_sampler(trial, fk, [middle(views), largest], stats.to(device)))
     return dict(
         config=cfg.record(),
@@ -518,7 +522,7 @@ def side_by_side(rows: Sequence[Row]) -> list[Row]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("allmatch", "events", "checkpoints", "output"):
+    for name in ("allmatch", "events", "feet", "checkpoints", "output"):
         parser.add_argument(f"--{name}", type=Path, required=True)
     parser.add_argument("--longest", type=int, help="only views up to so many frames")
     parser.add_argument("--updates", type=int, default=UPDATES, help="of every period")
@@ -536,7 +540,10 @@ def main() -> None:
     else:
         device = gpu_device()
     source = AllMatch(args.allmatch).source
-    events = EventTable(args.events, cfg.contacts_sha256, source.manifest_sha)
+    fk = LimbFK(args.checkpoints).to(device)
+    tables = open_tables(
+        cfg, args.events, args.feet, source.manifest_sha, args.checkpoints, fk
+    )
     views = training_views(args.allmatch)
     stats = statistics(views)
     if args.longest is not None:
@@ -554,8 +561,8 @@ def main() -> None:
     with nullcontext() if args.cpu else sdpa_kernel(fast):
         found = time_updates(
             views,
-            LimbFK(args.checkpoints),
-            events,
+            fk,
+            tables,
             device,
             cfg,
             stats,

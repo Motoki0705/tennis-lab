@@ -56,7 +56,7 @@ def timed():
 def test_every_update_is_kept_as_it_ends(timed):
     found, rows = timed
     assert rows == json.loads(json.dumps(found["rows"]))
-    assert len(rows) == 1 + 2 * len(CASES) * 2 * len(WAYS) + 3 * 3
+    assert len(rows) == 1 + 3 * len(CASES) * 2 * len(WAYS) + 3 * 3
     for row in rows:
         assert row["parts"].keys() == set(PARTS)
         # The marks cover nearly all of it, and the attention to the video is within.
@@ -75,15 +75,23 @@ def test_every_update_is_kept_as_it_ends(timed):
 
 def test_the_cases_have_the_passes_of_their_kind(timed):
     cases = {(r["size"], r["case"], r["way"]): r for r in timed[0]["cases"]}
-    assert len(cases) == 2 * len(CASES) * len(WAYS)
+    assert len(cases) == 3 * len(CASES) * len(WAYS)
     passes = {case: cases["largest", case, "split"]["calls"] for case in CASES}
-    assert passes["first"] == passes["basic"] == dict(with_gradient=4, passes=1)
-    assert passes["basic_with_history"]["without_gradient"] == 4
-    assert passes["rollout"] == dict(without_gradient=4, with_gradient=8, passes=3)
+    alone = dict(
+        forward_passes=1, forward_states=4, backward_passes=1, backward_states=4
+    )
+    assert passes["first"] == passes["basic"] == alone
+    assert passes["basic_with_history"] == alone | dict(
+        forward_passes=2, forward_states=8
+    )
+    assert passes["rollout"] == dict(
+        forward_passes=3, forward_states=12, backward_passes=2, backward_states=8
+    )
     assert passes["rollout_with_drawing"] == passes["rollout"]
     assert {r["frames"] for k, r in cases.items() if k[0] == "largest"} == {11}
     assert {r["frames"] for k, r in cases.items() if k[0] == "middle"} == {8}
-    assert len(timed[0]["ways"]) == 2 * len(CASES)
+    assert {r["frames"] for k, r in cases.items() if k[0] == "shortest"} == {4}
+    assert len(timed[0]["ways"]) == 3 * len(CASES)
     run = timed[0]["run"]
     assert run["all"]["updates"] == 20 and run["with drawings"]["updates"] == 6
 
