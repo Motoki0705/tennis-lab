@@ -81,14 +81,19 @@ class Truth(NamedTuple):
         return cls(place, torch.stack((there & near, there), -1))
 
 
+def placed(clip: Clip, found: Tensor, truth: Truth) -> tuple[Tensor, Tensor]:
+    """Where the points of an estimate in metres are, as ``Truth`` has them. What is far
+    outside of the image has no projection, and its depth alone is valid."""
+    place, near = on_image(clip.camera, found)
+    return place, truth.valid & torch.stack((near, torch.ones_like(near)), -1)
+
+
 def spread_terms(
     cfg: Config, clip: Clip, found: Tensor, spread: Tensor, truth: Truth
 ) -> dict[str, Tensor]:
     """Of the points of one estimate in metres, with their gradient, and of their log
-    variances. What is far outside of the image has no projection, and its depth alone
-    counts."""
-    place, near = on_image(clip.camera, found)
-    valid = truth.valid & torch.stack((near, torch.ones_like(near)), -1)
+    variances."""
+    place, valid = placed(clip, found, truth)
     limits = cfg.log_variance
 
     def likely(points: slice) -> Nll:

@@ -644,7 +644,7 @@ def training(
         end_failed(records, reason, RECORD_SECONDS)
 
     # What can stop the job comes before it reads the grids, which takes half an hour.
-    needed = CHECKPOINTS * checkpoint_bytes(study)
+    needed = (CHECKPOINTS + study.kept) * checkpoint_bytes(study)
     free = shutil.disk_usage(run_directory()).free
     room = f"{needed / 1e9:.1f} GB for checkpoints, {free / 1e9:.1f} GB are free"
     print(room, flush=True)

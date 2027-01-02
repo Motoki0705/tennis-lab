@@ -37,6 +37,7 @@ class Study:
     # Of the short runs that tell whether a restart works, beside ``short_settings``.
     shortened: ClassVar[Row] = {}
     saving: type[Saver] = Saver
+    kept: int = 0  # checkpoints that stay beside those that ``saving`` replaces
 
     def __init__(self, name: str):
         self.name = name

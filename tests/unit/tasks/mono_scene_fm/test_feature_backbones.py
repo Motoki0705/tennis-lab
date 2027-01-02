@@ -300,5 +300,13 @@ def test_the_stages_of_e038() -> None:
     assert f"--resume-of {run} " in found
     # ``Study.outputs`` looks for its checkpoints there.
     assert "--outputs outputs/mono_scene_fm/train/e038-rollout-train " in found
+    found = plan("pilot", "--after", before)
+    assert found.rstrip().endswith("e035_run.sh e038 pilot")
+    assert "--mem 256G --mem-later 40G@90m --wall-minutes 480 " in found
+    assert "--outputs outputs/mono_scene_fm/train/e038-pilot-train " in found
+    found = plan("gradients", run)
+    assert found.rstrip().endswith(f"e035_run.sh e038 gradients {run}")
+    assert "--outputs outputs/mono_scene_fm/generate/e038-pilot-gradients " in found
     for wrong in (["check", "--resume", run], ["train", run], ["evaluate"], []):
         assert not plan(*wrong)
+    assert not plan("gradients") and not plan("gradients", run, "--resume", run)

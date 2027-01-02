@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from statistics import median
 
@@ -62,7 +62,12 @@ def ratio(row: Row, name: str) -> float:
     return norm * (row["s"] if name in LATE else 1.0)
 
 
-def weights(rows: Sequence[Row]) -> dict[str, Row]:
+def share_out(
+    rows: Sequence[Row],
+    groups: Sequence[Sequence[str]],
+    limits: Mapping[str, float],
+    ratio: Callable[[Row, str], float],
+) -> dict[str, Row]:
     """A loss is active in a row if it has targets there and its gradient is not zero.
 
     One that is active in too few rows for its median keeps weight 1, or less if that is
@@ -70,7 +75,7 @@ def weights(rows: Sequence[Row]) -> dict[str, Row]:
     weight gives, beside its ``target``.
     """
     found: dict[str, Row] = {}
-    for group in GROUPS:
+    for group in groups:
         for name in group:
             here = [ratio(r, name) for r in rows if name in r["terms"]]
             active = [x for x in here if x > 0]
@@ -82,13 +87,19 @@ def weights(rows: Sequence[Row]) -> dict[str, Row]:
                 even = target / (part * usual)
                 weight = min(even, MOST / high)
                 row |= dict(median=usual, high=high, capped=weight < even)
-                row["at_limit"] = weight > LIMITS[name]
-                weight = min(weight, LIMITS[name])
+                row["at_limit"] = weight > limits[name]
+                weight = min(weight, limits[name])
                 row |= dict(target=target, reached=weight * part * usual)
             elif active:
                 weight = min(1.0, MOST / max(active))
                 row |= dict(high=max(active), capped=weight < 1)
             found[name] = row | dict(weight=float(f"{weight:.2g}"))
+    return found
+
+
+def weights(rows: Sequence[Row]) -> dict[str, Row]:
+    """Of the losses of E036."""
+    found = share_out(rows, GROUPS, LIMITS, ratio)
     # In the settings the time until a contact counts within the event loss.
     share = found["tte"]["weight"] / found["heatmap"]["weight"]
     found["tte"]["within_event"] = float(f"{share:.2g}")
