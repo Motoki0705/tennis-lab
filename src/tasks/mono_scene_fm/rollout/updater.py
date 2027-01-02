@@ -18,8 +18,9 @@ from ..selfcorrect.updater import BaseUpdater
 from ..training.data import Example
 from .config import Config
 from .network import SceneNetwork
-from .objective import NEAR_LIMITS, Losses, described, losses
+from .objective import Losses, described, losses
 from .schedule import Draw, counted, of_update, update_key
+from .terms import NEAR_LIMITS
 
 BEHIND_A_DRAWING = {"change", "redrawn", "modulate_redrawn"}
 
@@ -63,7 +64,8 @@ class Updater(BaseUpdater[SceneNetwork]):
         return Optimizer(self.network, parts_of(self.network))
 
     def draws(self) -> list[Draw]:
-        return of_update(self.network.cfg, self.done)
+        found: list[Draw] = of_update(self.network.cfg, self.done)
+        return found
 
     def losses(
         self,

@@ -23,7 +23,8 @@ from ..selfcorrect.network import Events
 from ..selfcorrect.objective import Clip, each, noise
 from .geometry import history, on_image
 from .network import SceneNetwork
-from .objective import Ends, Passes, Redraw, bodies
+from .objective import Ends, Passes, Redraw
+from .terms import bodies
 
 
 class Step(NamedTuple):

@@ -27,40 +27,34 @@ from ..models.feedback import LimbFK
 from ..models.state import Scene, Statistics
 from ..models.transformer import PlayerSlots
 from ..redraw.marks import Marks
-from ..selfcorrect.contacts import Known, of_view
+from ..selfcorrect.contacts import Known
 from ..selfcorrect.geometry import (
     Camera,
     PhysicalScene,
     Points,
-    joints,
     nowhere,
     physical,
     points,
 )
-from ..selfcorrect.network import JOINTS, Events, Kept, present
+from ..selfcorrect.network import Events, Kept
 from ..selfcorrect.objective import (
     RECOMPUTE_FROM,
     Clip,
-    Shares,
-    Teacher,
     along,
-    clip_of,
     each,
     estimate,
     noise,
-    scene_loss,
     take,
 )
 from ..training.data import Example
 from .config import Config
-from .geometry import History, history, on_image
+from .geometry import History, history
 from .network import Prediction, SceneNetwork
 from .schedule import Draw, flow_time, role, scored
-from .uncertainty import Nll, bounded, nll
+from .terms import Said, View
+from .uncertainty import bounded
 
 Group = TypeVar("Group", Scene, Points, Events)
-# For the log alone: a log variance within this share of its range from one end is there.
-NEAR_LIMITS = 0.05
 
 
 class Redraw(Protocol):
@@ -78,6 +72,10 @@ class Redraw(Protocol):
 
 def rows_of(group: Group, rows: Sequence[int]) -> Group:
     return type(group)(*(x[list(rows)] for x in group))
+
+
+def row_of(group: Group, row: int) -> Group:
+    return type(group)(*(x[row] for x in group))
 
 
 class Ends(NamedTuple):
@@ -104,7 +102,7 @@ class Ends(NamedTuple):
         """The features of one of them, drawn into the video."""
         if frames is None:
             raise ValueError("A drawing needs the frames of the video")
-        scene = physical(Scene(*(x[row] for x in self.metres)))
+        scene = physical(row_of(self.metres, row))
         marks = Marks.of(self.events.logits[row], self.events.hitter[row])
         with torch.no_grad():
             return redraw(scene, clip.camera, frames, clip.slots, marks)
@@ -202,86 +200,6 @@ class Passes:
         )
 
 
-def bodies(fk: LimbFK, scene: Scene) -> Tensor:
-    """[F,1+22P,3] in metres: the ball and then the joints of every player."""
-    body = joints(fk, Scene(*(x[None] for x in scene)))[0]
-    return torch.cat((scene.ball[:, None], body.flatten(1, 2)), 1)
-
-
-class Truth(NamedTuple):
-    """The teacher at the points that have a spread, for one scene."""
-
-    place: Tensor  # F,J,3: u, v and the depth
-    valid: Tensor  # F,J,2: its projection, and its depth
-
-    @classmethod
-    def of(cls, fk: LimbFK, clip: Clip, teacher: Teacher) -> Truth:
-        place, near = on_image(clip.camera, bodies(fk, teacher.physical))
-        # Without a pose the teacher may still have a position, which is that of joint 0.
-        posed = teacher.weights.players[..., None].repeat(1, 1, JOINTS)
-        posed[..., 0] = teacher.pelvis
-        there = torch.cat((teacher.weights.ball[:, None], posed.flatten(1)), 1) > 0
-        return cls(place, torch.stack((there & near, there), -1))
-
-
-def spread_terms(
-    cfg: Config, fk: LimbFK, clip: Clip, found: Scene, spread: Tensor, truth: Truth
-) -> dict[str, Tensor]:
-    """Of one estimate in metres, with its gradient, and of its log variances. An estimate
-    far outside of the image has no projection, and its depth alone counts."""
-    place, near = on_image(clip.camera, bodies(fk, found))
-    valid = truth.valid & torch.stack((near, torch.ones_like(near)), -1)
-    limits = cfg.log_variance
-
-    def likely(points: slice) -> Nll:
-        return nll(
-            place[:, points],
-            truth.place[:, points],
-            spread[:, points],
-            valid[:, points],
-            pixels=cfg.nll_pixels,
-            metres=cfg.nll_metres,
-            limits=limits,
-        )
-
-    ball, body = likely(slice(0, 1)), likely(slice(1, None))
-    together = likely(slice(None))
-    terms: dict[str, Tensor] = {}
-    for name, loss in (("ball", ball), ("joints", body)):
-        terms |= {
-            f"nll_image_{name}": loss.image,
-            f"nll_depth_{name}": loss.depth,
-            f"nll_image_{name}_points": loss.counts.image.float(),
-            f"nll_depth_{name}_points": loss.counts.depth.float(),
-        }
-    apart = cfg.nll_mean == "ball_and_joints"
-    terms["nll"] = ball.total + body.total if apart else together.total
-    terms["weighted_nll"] = cfg.nll_weight * terms["nll"]
-    return terms | spread_levels(bounded(spread.detach(), limits), valid, limits)
-
-
-def spread_levels(
-    logs: Tensor, valid: Tensor, limits: tuple[float, float]
-) -> dict[str, Tensor]:
-    """For the log: the mean log variance, and how many are at either end of the range."""
-    low, high = limits
-    edge = NEAR_LIMITS * (high - low)
-    found = {}
-    for part, which in (("ball", slice(0, 1)), ("joints", slice(1, None))):
-        here, there = logs[:, which], valid[:, which]
-        count = there.sum((0, 1)).clamp_min(1)
-        rows = dict(
-            log_variance=here,
-            lowest_fraction=here < low + edge,
-            highest_fraction=here > high - edge,
-        )
-        for name, row in rows.items():
-            image, depth = ((row * there).sum((0, 1)) / count).unbind()
-            found[f"{name}_image_{part}"] = image
-            found[f"{name}_depth_{part}"] = depth
-    return found
-
-
 class Scored(NamedTuple):
     """The loss of one prediction."""
 
@@ -326,12 +244,10 @@ def losses(
     ``mark`` is told what has just ended. From ``recompute_from`` frames on, a backward
     pass computes the blocks again: less memory, more time, the same values."""
     cfg, device = network.cfg, rng.device
-    clip = clip_of(example, stats, device)
-    teacher, who = Teacher.of(example, clip), present(clip.slots)
-    truth = Truth.of(fk, clip, teacher)
-    targets = of_view(known, example, who, cfg.events, cfg.physics, device)
-    eps = noise(len(draws), example.frames, len(who), rng)
-    taught = each(lambda x: x.expand(len(draws), *x.shape), teacher.normal)
+    view = View.of(cfg, fk, example, stats, known, device)
+    clip, taught = view.clip, view.teacher.normal
+    eps = noise(len(draws), example.frames, taught.players.shape[1], rng)
+    taught = each(lambda x: x.expand(len(draws), *x.shape), taught)
     recompute = torch.is_grad_enabled() and example.frames >= recompute_from
     passes = Passes(network, fk, clip, recompute=recompute)
 
@@ -391,24 +307,9 @@ def losses(
         corrected = correcting(
             take(state, [k]), take(taught, [i]), passes.times([every[number]])
         )
-        ahead = Scene(*(x[k] for x in clean))
-        terms: dict[str, Tensor] = scene_loss(
-            cfg,
-            fk,
-            clip,
-            teacher,
-            (
-                Scene(*(x[k] for x in found.velocity)),
-                Scene(*(x[0] for x in corrected)),
-            ),
-            ahead,
-            Shares(reach=time, flight=time),
-            Events(*(x[k] for x in found.events)),
-            targets,
-        )
-        metres = clip.stats.decode(ahead)
-        terms |= spread_terms(cfg, fk, clip, metres, found.spread[k], truth)
-        terms["total"] = terms["total"] + terms["weighted_nll"]
+        velocity = row_of(found.velocity, k), row_of(corrected, 0)
+        said = Said(row_of(found.events, k), found.spread[k])
+        terms = view.terms(velocity, row_of(clean, k), said, time)
         return Scored(draws[i], every[number], 1 / len(every), terms)
 
     found = [loss(first, clean, state, i, i, 0) for i in range(len(draws))]
@@ -425,7 +326,7 @@ def losses(
         found += [loss(second, clean, state, k, i, 1) for k, i in enumerate(later)]
     total = torch.stack([x.weight * x.terms["total"] for x in found]).sum() / len(draws)
     mark("loss")
-    return Losses(total, found, targets.counts(), dict(passes.calls))
+    return Losses(total, found, view.targets.counts(), dict(passes.calls))
 
 
 def described(found: Losses) -> dict[str, Tensor]:

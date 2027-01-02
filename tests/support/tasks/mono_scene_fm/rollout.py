@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Generator, Iterator, Sequence
+from dataclasses import replace
+from pathlib import Path
 from typing import Any, NamedTuple
 
 import torch
@@ -14,9 +17,14 @@ from src.tasks.mono_scene_fm.rollout.config import Config, load
 from src.tasks.mono_scene_fm.rollout.geometry import History
 from src.tasks.mono_scene_fm.rollout.network import Prediction, SceneNetwork
 from src.tasks.mono_scene_fm.rollout.objective import Losses, losses
+from src.tasks.mono_scene_fm.rollout.run import Learner
 from src.tasks.mono_scene_fm.rollout.schedule import Draw, Kind
+from src.tasks.mono_scene_fm.selfcorrect.data import FLIPPED
 from src.tasks.mono_scene_fm.selfcorrect.geometry import Camera, PhysicalScene
-from src.tasks.mono_scene_fm.training.data import Example
+from src.tasks.mono_scene_fm.selfcorrect.order import Step
+from src.tasks.mono_scene_fm.selfcorrect.run import Condition, Parts, train
+from src.tasks.mono_scene_fm.training.data import Dataset, Example
+from src.utils.artifact_store import LocalArtifactStore
 from tests.support.tasks.mono_scene_fm.rally import EveryClip
 from tests.support.tasks.mono_scene_fm.selfcorrect import (
     CHANNELS,
@@ -112,6 +120,54 @@ def one_update(
         key=key,
         **changes,
     )
+
+
+def views(
+    split: str, lengths: Sequence[int], *, mirrored: bool = False
+) -> list[Example]:
+    found = []
+    for i, n in enumerate(lengths):
+        e = example(n, seed=i + 50 * mirrored, name=f"{split}_{i}", split=split)
+        row = dict(e.row, times=n) | ({FLIPPED: True} if mirrored else {})
+        assert isinstance(e.features, Tensor)
+        found.append(replace(e, row=row, features=e.features.bfloat16()))
+    return found
+
+
+class Film:
+    """The frames of the views, and nothing to read them from."""
+
+    def __init__(self, rows: Sequence[dict[str, Any]]):
+        self.lengths = [r["times"] for r in rows]
+        self.totals: dict[str, float] = {}
+
+    def __call__(self, order: Iterator[Step], /) -> Generator[Tensor]:
+        return (film(self.lengths[step.view]) for step in order)
+
+
+def small_run(
+    cfg: Config,
+    root: Path,
+    renderer: MarkedRenderer,
+    *,
+    resume: Path | None = None,
+) -> dict[str, Any]:
+    """A whole training of ``cfg`` on two views and their mirror images."""
+    data = Dataset(
+        views("train", (5, 6)) + views("train", (5, 6), mirrored=True),
+        views("val", (4,)),
+        dict(version="v"),
+        pinned=True,
+        stats=statistics_of(example(5)),
+    )
+
+    def encoded(x: Tensor) -> Tensor:
+        raise AssertionError("encoded")
+
+    parts = Parts(Sticks(), renderer, Film, encoded, EveryClip())
+    condition = Condition(cfg, parts, resume=resume, learner=Learner)
+    (result,) = train([condition], data, LocalArtifactStore(root), "0" * 40, CPU)
+    return result
 
 
 class Pass(NamedTuple):

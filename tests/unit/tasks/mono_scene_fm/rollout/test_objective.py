@@ -16,8 +16,8 @@ from src.tasks.mono_scene_fm.rollout.objective import (
     losses,
     mixed,
     seed_of,
-    spread_levels,
 )
+from src.tasks.mono_scene_fm.rollout.terms import counted, spread_levels
 from src.tasks.mono_scene_fm.rollout.uncertainty import bounded
 from src.tasks.mono_scene_fm.selfcorrect.geometry import points
 from src.tasks.mono_scene_fm.selfcorrect.objective import Teacher, clip_of, noise
@@ -361,6 +361,19 @@ def test_the_likelihood_of_a_known_error():
         level = float(terms[f"log_variance_{name}"])
         assert level == pytest.approx(math.log(4), rel=1e-4)
     assert cfg.nll_mean == "points"
+
+
+def test_a_loss_without_a_target_is_told_from_a_perfect_one():
+    """It adds nothing, whatever its weight is, and the count says why."""
+    value, one = torch.tensor(0.5), torch.tensor(1)
+    none = counted("slide", torch.zeros(()), 0 * one, 3.0)
+    some = counted("slide", value, 4 * one, 3.0)
+    assert {k: float(v) for k, v in none.items()} == dict(
+        slide=0, slide_targets=0, weighted_slide=0
+    )
+    assert {k: float(v) for k, v in some.items()} == dict(
+        slide=0.5, slide_targets=4, weighted_slide=1.5
+    )
 
 
 def test_how_many_variances_are_near_an_end_of_their_range():

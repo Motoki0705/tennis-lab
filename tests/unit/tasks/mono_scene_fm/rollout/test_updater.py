@@ -1,14 +1,12 @@
 """The updates of a run: when the weights behind a drawing learn, how fast, and the log."""
 
 import json
-from dataclasses import replace
 from functools import partial
 
 import pytest
 import torch
 
 from src.tasks.mono_scene_fm.rollout.config import load
-from src.tasks.mono_scene_fm.rollout.run import Learner
 from src.tasks.mono_scene_fm.rollout.schedule import of_update
 from src.tasks.mono_scene_fm.rollout.updater import (
     Updater,
@@ -16,17 +14,14 @@ from src.tasks.mono_scene_fm.rollout.updater import (
     parts_of,
     visual_rate,
 )
-from src.tasks.mono_scene_fm.selfcorrect.data import FLIPPED
-from src.tasks.mono_scene_fm.selfcorrect.run import Condition, Parts, train
-from src.tasks.mono_scene_fm.training.data import Dataset
 from src.tasks.mono_scene_fm.training.saving import LOG
-from src.utils.artifact_store import LocalArtifactStore
 from tests.support.tasks.mono_scene_fm.rally import EveryClip
 from tests.support.tasks.mono_scene_fm.rollout import (
     MarkedRenderer,
     decided,
     draw,
     lively,
+    small_run,
     tiny,
 )
 from tests.support.tasks.mono_scene_fm.selfcorrect import (
@@ -118,42 +113,11 @@ def test_the_log_tells_the_kinds_the_places_and_the_calls():
     json.dumps(row, allow_nan=False)
 
 
-def views(split, lengths, mirrored=False):
-    found = []
-    for i, n in enumerate(lengths):
-        e = example(n, seed=i + 50 * mirrored, name=f"{split}_{i}", split=split)
-        row = dict(e.row, times=n) | ({FLIPPED: True} if mirrored else {})
-        found.append(replace(e, row=row, features=e.features.bfloat16()))
-    return found
-
-
-class Film:
-    def __init__(self, rows):
-        self.lengths = [r["times"] for r in rows]
-        self.totals: dict[str, float] = {}
-
-    def __call__(self, order):
-        return (film(self.lengths[step.view]) for step in order)
-
-
 def test_a_run_goes_through_all_kinds_of_updates(tmp_path):
     """The loop is that of E035. Here are its draws, its network and its losses."""
     cfg = decided(tiny(visual=0.9, checkpoint_every=10, validate_every=10))
-    data = Dataset(
-        views("train", (5, 6)) + views("train", (5, 6), mirrored=True),
-        views("val", (4,)),
-        dict(version="v"),
-        pinned=True,
-        stats=statistics_of(example(5)),
-    )
     renderer = MarkedRenderer()
-    parts = Parts(
-        Sticks(), renderer, Film, lambda x: pytest.fail("encoded"), EveryClip()
-    )
-    store = LocalArtifactStore(tmp_path / "run")
-    (result,) = train(
-        [Condition(cfg, parts, learner=Learner)], data, store, "0" * 40, CPU
-    )
+    result = small_run(cfg, tmp_path / "run", renderer)
     lines = (tmp_path / "run" / LOG).read_text().splitlines()
     rows = [json.loads(line) for line in lines]
     assert [r["step"] for r in rows] == list(range(1, 21))
